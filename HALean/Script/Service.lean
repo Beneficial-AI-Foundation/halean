@@ -102,7 +102,7 @@ def reloadScripts (ok : List (ScriptEntity × Automation)) (restored : List (Str
   let mut restored := restored
   for (s, i) in e.scripts.zipIdx do
     if !s.alive || matched.contains i then continue
-    for r in runsOf (← getE) i do stopRun r.id false
+    for r in runsOf (← getE) i do HALean.Automation.engine.stopRun r.id false
     let e ← getE
     -- `RestoreEntity` keeps the removed entity's last state
     if let some st := e.states.get? s.entityId then
@@ -159,8 +159,8 @@ def Service.step (sv : Service) (i : Input) : Service × List Cmd × List (Strin
         -- `ServiceNotFound`, one of `CONFIGURATION_ERRORS`
         emit [.callDone cid false .null "invalid" s!"Action script.{service} not found"]
       | some ops =>
-        callLocal (.external cid rr) ops
-        resumeWoken
+        HALean.Automation.engine.callLocal (.external cid rr) ops
+        resumeWoken ENGINE_FUEL
     let ((), (e, cmds)) := act.run (sv.engine, [])
     ({ sv with engine := e }, cmds, [])
   | .reload scripts now =>
@@ -170,7 +170,7 @@ def Service.step (sv : Service) (i : Input) : Service × List Cmd × List (Strin
     let act : EM (List (String × Int)) := do
       advanceTo now
       let r ← reloadScripts ok sv.restored
-      resumeWoken
+      resumeWoken ENGINE_FUEL
       return r
     let (restored, (e, cmds)) := act.run (sv.engine, [])
     ({ sv with engine := e, restored }, cmds, bad)

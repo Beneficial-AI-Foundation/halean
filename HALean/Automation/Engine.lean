@@ -266,14 +266,23 @@ sub-scripts, not runs of the automation. -/
 def runsOf (e : Engine) (ai : Nat) : List Run := e.runs.filter fun r => r.autoIdx == ai && r.parent.isNone
 
 /-- A run and all branches below it. -/
-partial def familyOf (e : Engine) (id : Nat) : List Nat :=
-  id :: (e.runs.filter (·.parent == some id)).flatMap fun c => familyOf e c.id
+def familyOf (e : Engine) (id : Nat) : List Nat := go (e.runs.length + 1) id
+where
+  /-- `fuel` bounds the depth; a family is never deeper than the runs. -/
+  go : Nat → Nat → List Nat
+    | 0, id => [id]
+    | fuel + 1, id => id :: (e.runs.filter (·.parent == some id)).flatMap fun c => go fuel c.id
 
 /-- The top run of a branch. -/
-partial def rootOf (e : Engine) (id : Nat) : Nat :=
-  match (e.runs.find? (·.id == id)).bind (·.parent) with
-  | some p => rootOf e p
-  | none => id
+def rootOf (e : Engine) (id : Nat) : Nat := go (e.runs.length + 1) id
+where
+  /-- `fuel` bounds the chain of parents, never longer than the runs. -/
+  go : Nat → Nat → Nat
+    | 0, id => id
+    | fuel + 1, id =>
+      match (e.runs.find? (·.id == id)).bind (·.parent) with
+      | some p => go fuel p
+      | none => id
 
 /-- Variables a branch keeps to itself: `wait` (`assign_parallel_protected`)
 and the `repeat` of the loop it was started in. -/
@@ -519,12 +528,37 @@ inductive StartRes where
   | failed (k : ErrKind) (msg : String)
   deriving Inhabited
 
-mutual
+/-- Bound on how deeply the engine's handlers may call each other within one
+input (a run ends, its caller resumes, a queued run starts, ...). Never
+reached in practice; it makes the handlers total, so they can be reasoned
+about. -/
+opaque ENGINE_FUEL : Nat := 10000
+
+def FUEL_MSG : String := "HALean: engine recursion limit reached"
+
+/-- The engine's handlers that call each other: a run ends, its caller
+resumes, a queued run starts, a script service starts a run, ... Each
+handler (`driveH`, ...) calls the others through a `Handlers` record one level
+down, and `handlers n` ties the knot `n` levels deep. Below that the
+handlers only log `FUEL_MSG`. This makes them total functions (so they can
+be reasoned about) without changing what they do while the depth suffices. -/
+structure Handlers where
+  drive : Run → EM Unit
+  finishRun : Run → RunEnd → EM Unit
+  releaseQueue : Nat → EM Unit
+  finishBranch : Nat → Nat → RunEnd → EM Unit
+  answer : Caller → CallRes → EM Unit
+  continueNow : Caller → EM Unit
+  stopRun : Nat → Bool → EM Unit
+  cancelRun : Nat → EM Unit
+  startScript : Nat → List (String × Template.Value) → Option Caller → List Nat → EM StartRes
+  callLocal : Caller → List HALean.Script.LocalOp → EM Unit
+
 /-- Drive a run until it blocks or ends; on end, `_finish` it (which for a
 queued script releases the lock to the next waiter). A call to one of the
 engine's own script services is handled right here, as HA runs the
 handler eagerly (`async_create_task_internal(..., eager_start=True)`). -/
-partial def drive (r : Run) : EM Unit := do
+def driveH (h : Handlers) (r : Run) : EM Unit := do
   let e ← getE
   let (res, cmds, ctx) := exec { env := e.condEnv, nextCallId := e.nextCallId } r
   let last := match res with | .blocked x | .spawn x .. | .done x _ => x
@@ -556,7 +590,7 @@ partial def drive (r : Run) : EM Unit := do
   | .blocked r' =>
     setE (replaceRun (← getE) r')
     if let some (cid, ops) := local? then
-      callLocal (.run r'.id cid) ops
+      h.callLocal (.run r'.id cid) ops
       return
     match r'.wait with
     | .waitTmpl t _ _ => setupWait r' t
@@ -566,12 +600,12 @@ partial def drive (r : Run) : EM Unit := do
         [{ runId := r'.id, autoIdx := r'.autoIdx, triggers := trigs, vars, hasTimeout := deadline.isSome }] }
       attachTriggers (.wait r'.id) trigs
     | _ => pure ()
-  | .done _ end_ => finishRun r end_
+  | .done _ end_ => h.finishRun r end_
 
-partial def finishRun (r : Run) (end_ : RunEnd) : EM Unit := do
+def finishRunH (h : Handlers) (r : Run) (end_ : RunEnd) : EM Unit := do
   let e ← getE
   if let some pid := r.parent then
-    finishBranch pid r.id end_
+    h.finishBranch pid r.id end_
     return
   let a := e.automations.getD r.autoIdx default
   match end_ with
@@ -588,28 +622,28 @@ partial def finishRun (r : Run) (end_ : RunEnd) : EM Unit := do
   -- run swallows `_AbortScript` and `_ConditionFail`, returns the response
   -- of `_StopScript`, and re-raises everything else
   if let some c := r.caller then
-    answer c (match end_ with
+    h.answer c (match end_ with
       | .error k m => .err k m
       | .stopped _ resp => .ok resp
       | _ => .ok .none)
-  releaseQueue r.autoIdx
+  h.releaseQueue r.autoIdx
 
 /-- `_QueuedScriptRun._finish` releases the FIFO lock: the oldest waiting
 run starts once no run holds it. -/
-partial def releaseQueue (ai : Nat) : EM Unit := do
+def releaseQueueH (h : Handlers) (ai : Nat) : EM Unit := do
   let e ← getE
   let a := e.automations.getD ai default
   if a.mode == .queued then
     if (runsOf e ai).all (·.wait == .queued) then
       if let some nxt := (runsOf e ai).head? then
         setE (replaceRun e { nxt with wait := .ready })
-        drive { nxt with wait := .ready }
+        h.drive { nxt with wait := .ready }
 
 /-- A `parallel` branch ended. Once all have, `gather` returns and the
 first branch (in order) that raised re-raises in the parent; an error is
 then handled like any step's (`_handle_exception` with the parallel step's
 `continue_on_error`). -/
-partial def finishBranch (pid kid : Nat) (end_ : RunEnd) : EM Unit := do
+def finishBranchH (h : Handlers) (pid kid : Nat) (end_ : RunEnd) : EM Unit := do
   setE (removeRun (← getE) kid)
   let e ← getE
   let some p := e.runs.find? (·.id == pid) | return
@@ -632,15 +666,15 @@ partial def finishBranch (pid kid : Nat) (end_ : RunEnd) : EM Unit := do
     if coe && k == .haError then later p
     else match unwindError p k m with
       | .next p' => later p'
-      | .done x => finishRun p x
+      | .done x => h.finishRun p x
       | _ => pure ()
-  | some x => finishRun p x
+  | some x => h.finishRun p x
 
 /-- Hand a call's result to its caller. A run blocked in the call resumes
 after the current callbacks (`woken`), unless `continueNow` picks it up
 because the call completed without yielding; an exception unwinds it right
 away; a cancellation stops it. The shell gets `call_done`. -/
-partial def answer (c : Caller) (res : CallRes) : EM Unit := do
+def answerH (h : Handlers) (c : Caller) (res : CallRes) : EM Unit := do
   match c with
   | .external id rr =>
     match res with
@@ -664,21 +698,21 @@ partial def answer (c : Caller) (res : CallRes) : EM Unit := do
       | .err k m => some (resumeService r false k m)
       | .cancelled => none
     match out with
-    | none => cancelRun rid
+    | none => h.cancelRun rid
     | some (.next r') =>
       setE { replaceRun e r' with woken := if e.woken.contains rid then e.woken else e.woken ++ [rid] }
-    | some (.done end_) => finishRun r end_
+    | some (.done end_) => h.finishRun r end_
     | some _ => pure ()
 
 /-- A run whose call was answered without yielding goes on at once. -/
-partial def continueNow (c : Caller) : EM Unit := do
+def continueNowH (h : Handlers) (c : Caller) : EM Unit := do
   let .run rid _ := c | return
   let e ← getE
   if !e.woken.contains rid then return
   let some r := e.runs.find? (·.id == rid) | return
   if r.wait != .ready then return
   setE { e with woken := e.woken.filter (· != rid) }
-  drive r
+  h.drive r
 
 /-- Stop a run (`_ScriptRun.async_stop`) with its branches. The script runs
 it waits for are stopped too (`Script.async_run` stops its run when the
@@ -686,7 +720,7 @@ awaiting task is cancelled). Whoever waits for it gets `None` when it was
 stopped in a wait that returns on the stop future, and is cancelled
 otherwise (`stoppedQuietly`). `release`: a queued script's next run may
 start. -/
-partial def stopRun (id : Nat) (release : Bool := true) : EM Unit := do
+def stopRunH (h : Handlers) (id : Nat) (release : Bool) : EM Unit := do
   let e ← getE
   let some r := e.runs.find? (·.id == id) | return
   let fam := familyOf e id
@@ -694,26 +728,26 @@ partial def stopRun (id : Nat) (release : Bool := true) : EM Unit := do
     | some (.run x _) => fam.contains x
     | _ => false
   setE (removeRun e id)
-  for c in callees do stopRun c.id
+  for c in callees do h.stopRun c.id true
   writeEntity r.autoIdx
-  if let some c := r.caller then answer c (if stoppedQuietly r then .ok .none else .cancelled)
-  if release then releaseQueue r.autoIdx
+  if let some c := r.caller then h.answer c (if stoppedQuietly r then .ok .none else .cancelled)
+  if release then h.releaseQueue r.autoIdx
 
 /-- `asyncio.CancelledError` raised in run `rid` where it waits for a call
 (the script run it awaits was cancelled). Nothing catches it: a `parallel`
 branch ends (`gather(..., return_exceptions=True)` returns it, and only
 `Exception`s are re-raised, so the parent goes on); a top-level run ends,
 and its own caller is cancelled in turn. -/
-partial def cancelRun (rid : Nat) : EM Unit := do
+def cancelRunH (h : Handlers) (rid : Nat) : EM Unit := do
   let e ← getE
   let some r := e.runs.find? (·.id == rid) | return
   match r.parent with
-  | some p => finishBranch p rid .finished
+  | some p => h.finishBranch p rid .finished
   | none =>
     setE (removeRun e rid)
     writeEntity r.autoIdx
-    if let some c := r.caller then answer c .cancelled
-    releaseQueue r.autoIdx
+    if let some c := r.caller then h.answer c .cancelled
+    h.releaseQueue r.autoIdx
 
 /-- `ScriptEntity._async_start_run` + `Script.async_run` for script entity
 `ai`: fire `script_started`; build `this` from the entity's state; refuse
@@ -722,7 +756,7 @@ variables (the run variables win); refuse a disallowed recursion
 (`restart`/`queued` scripts already in the caller's `script_stack`); add
 the run (stopping the others in `restart` mode), set `last_triggered`,
 write the state, and start the run eagerly. -/
-partial def startScript (ai : Nat) (runVars : List (String × Template.Value))
+def startScriptH (h : Handlers) (ai : Nat) (runVars : List (String × Template.Value))
     (caller : Option Caller) (stack : List Nat) : EM StartRes := do
   let e ← getE
   let (some a, some s) := (e.automations[ai]?, e.scripts[ai]?) | return .rejected
@@ -752,25 +786,25 @@ partial def startScript (ai : Nat) (runVars : List (String × Template.Value))
   setE { e with runs := e.runs ++ [run], nextRunId := e.nextRunId + 1 }
   if decision == .restart then
     -- "first add the new run and then stop any other runs"
-    for old in existing do stopRun old.id false
+    for old in existing do h.stopRun old.id false
   let e ← getE
   setE { e with lastTriggered := (e.lastTriggered.filter (·.1 != ai)) ++ [(ai, (e.now.utc : Int) * 1000)] }
   writeEntity ai
-  if wait == .ready then drive run
+  if wait == .ready then h.drive run
   return .started run.id
 
 /-- Run the handler of a `script.*` service called by `c` (`planCall`).
 A direct call waits for its run; `turn_on` answers once the runs have
 started; `turn_off` (and `toggle` of a running script) awaits the stop,
 so a calling run resumes after the current callbacks. -/
-partial def callLocal (c : Caller) (ops : List HALean.Script.LocalOp) : EM Unit := do
+def callLocalH (h : Handlers) (c : Caller) (ops : List HALean.Script.LocalOp) : EM Unit := do
   let mut yielded := false
   for op in ops do
     match op with
     | .fail k m =>
       emit [.log "error" m]
-      answer c (.err k m)
-      continueNow c
+      h.answer c (.err k m)
+      h.continueNow c
       return
     | .start ai vars true =>
       -- the callee sees the caller's `script_stack` (copied)
@@ -778,32 +812,55 @@ partial def callLocal (c : Caller) (ops : List HALean.Script.LocalOp) : EM Unit 
       let stack := match c with
         | .run rid _ => ((e.runs.find? (·.id == rootOf e rid)).map (·.stack)).getD []
         | .external .. => []
-      match ← startScript ai vars (some c) stack with
+      match ← h.startScript ai vars (some c) stack with
       | .started _ => pure ()
-      | .rejected => answer c (.ok .none)
-      | .failed k m => answer c (.err k m)
-      continueNow c
+      | .rejected => h.answer c (.ok .none)
+      | .failed k m => h.answer c (.err k m)
+      h.continueNow c
       return
     | .start ai vars false =>
       -- a fresh `script_stack`
-      match ← startScript ai vars none [] with
+      match ← h.startScript ai vars none [] with
       | .started _ => pure ()
       | _ =>
         -- HA's `await self._changed.wait()` then waits for the script's
         -- next state write, whenever that comes; HALean does not model it
         let m := "HALean: turning on a script that does not start waits for its next state change in HA, which HALean does not model"
         emit [.log "error" m]
-        answer c (.err .other m)
-        continueNow c
+        h.answer c (.err .other m)
+        h.continueNow c
         return
     | .stop ai =>
       -- every run is told to stop before any lock is handed on
-      for r in runsOf (← getE) ai do stopRun r.id false
+      for r in runsOf (← getE) ai do h.stopRun r.id false
       writeEntity ai
       yielded := true
-  answer c (.ok .none)
-  if !yielded then continueNow c
-end
+  h.answer c (.ok .none)
+  if !yielded then h.continueNow c
+
+
+/-- Out of depth: every handler logs `FUEL_MSG` and does nothing else. -/
+def Handlers.out : Handlers :=
+  let log : EM Unit := emit [.log "error" FUEL_MSG]
+  { drive := fun _ => log, finishRun := fun _ _ => log, releaseQueue := fun _ => log,
+    finishBranch := fun _ _ _ => log, answer := fun _ _ => log, continueNow := fun _ => log,
+    stopRun := fun _ _ => log, cancelRun := fun _ => log,
+    startScript := fun _ _ _ _ => do log; return .rejected, callLocal := fun _ _ => log }
+
+/-- The handlers one level up from `h`. -/
+def Handlers.next (h : Handlers) : Handlers :=
+  { drive := driveH h, finishRun := finishRunH h, releaseQueue := releaseQueueH h,
+    finishBranch := finishBranchH h, answer := answerH h, continueNow := continueNowH h,
+    stopRun := stopRunH h, cancelRun := cancelRunH h, startScript := startScriptH h,
+    callLocal := callLocalH h }
+
+/-- The handlers `n` levels deep. -/
+def handlers : Nat → Handlers
+  | 0 => .out
+  | n + 1 => (handlers n).next
+
+/-- The handlers the engine uses. -/
+def engine : Handlers := handlers ENGINE_FUEL
 
 /-- `this` as `AutomationEntity.async_trigger` builds it:
 `hass.states.get(self.entity_id).as_dict()`. The automation entity is `on`
@@ -867,7 +924,7 @@ def triggerAutomation (ai : Nat) (tv : TriggerVars) : EM Unit := do
     for old in existing do e := removeRun e old.id
   setE e
   emit [.automationTriggered a.id a.alias tv.description]
-  if wait == .ready then drive run
+  if wait == .ready then engine.drive run
 
 /-- A trigger of `o` fired: start the automation, or complete the wait
 (`_async_step_wait_for_trigger.async_done`: `wait.remaining`, `completed`,
@@ -890,15 +947,16 @@ def fire (o : Owner) (tv : TriggerVars) : EM Unit := do
 whose `wait_for_trigger` completed (their triggers are removed first),
 `parallel` branches, and parents whose branches are all done. Runs started
 here can schedule more. -/
-partial def resumeWoken : EM Unit := do
+def resumeWoken (fuel : Nat) : EM Unit := do
+  let n + 1 := fuel | emit [.log "error" FUEL_MSG]
   let ws := (← getE).woken
   if ws.isEmpty then return
   setE { (← getE) with woken := [] }
   for rid in ws do
     setE (cleanupWait (← getE) rid)
     if let some r := (← getE).runs.find? (·.id == rid) then
-      if r.wait == .ready then drive r
-  resumeWoken
+      if r.wait == .ready then engine.drive r
+  resumeWoken n
 
 /-- Every trigger listener, in registration order: the automations', then
 those of waiting runs. -/
@@ -1165,7 +1223,7 @@ callbacks of the current event). -/
 def resumeRuns (rids : List Nat) : EM Unit := do
   for rid in rids do
     if let some r := (← getE).runs.find? (·.id == rid) then
-      if r.wait == .ready then drive r
+      if r.wait == .ready then engine.drive r
 
 /-- Wait trackers for a state change, oldest first. -/
 def onWaitTrackers (eid : String) (old new : Option EntityState) : EM (List Nat) := do
@@ -1252,7 +1310,7 @@ def onStateChanged (eid : String) (old new : Option EntityState) : EM Unit := do
   setE { e with pendings := e.pendings.filter fun p =>
     p.entity != eid || sameStillHolds e.condEnv p.check new }
   resumeRuns done
-  resumeWoken
+  resumeWoken ENGINE_FUEL
 
 /-- `event.py` (flat event_data: subset match) -/
 def onEvent (ty : String) (data : Json) : EM Unit := do
@@ -1327,10 +1385,11 @@ def fireTimeTriggers (sec : Nat) (tz : Int) : EM Unit := do
       if st.tmpl.isSome && st.info.hasTime then
         if let some rid ← waitRefresh st then done := done ++ [rid]
     resumeRuns done
-  resumeWoken
+  resumeWoken ENGINE_FUEL
 
 /-- Fire everything due at or before `t`: `for:` timers and delays. -/
-partial def fireDue (t : Millis) : EM Unit := do
+def fireDue (fuel : Nat) (t : Millis) : EM Unit := do
+  let n + 1 := fuel | emit [.log "error" FUEL_MSG]
   let e ← getE
   -- earliest pending timer
   -- earliest due timer; ties in creation order
@@ -1353,24 +1412,24 @@ partial def fireDue (t : Millis) : EM Unit := do
       | some (_, us) => p.vars.withFor (.timedelta us)
       | none => p.vars
     fire p.owner vars
-    resumeWoken
-    fireDue t
+    resumeWoken ENGINE_FUEL
+    fireDue n t
   | none, some r =>
     match r.wait with
     | .waitTmpl _ _ cot | .waitTrig _ _ _ cot =>
       -- the wait's timeout: `_async_handle_timeout`, then `unsub()`
       let r := { r with wait := .ready, vars := setWaitFields r.vars [("remaining", .float 0)] }
       setE (cleanupWait (replaceRun e r) r.id)
-      if cot then drive r
+      if cot then engine.drive r
       else
         emit [.log "info" TIMEOUT_MSG]
-        finishRun r (.aborted TIMEOUT_MSG)
+        engine.finishRun r (.aborted TIMEOUT_MSG)
     | _ =>
       let r := { r with wait := .ready }
       setE (replaceRun e r)
-      drive r
-    resumeWoken
-    fireDue t
+      engine.drive r
+    resumeWoken ENGINE_FUEL
+    fireDue n t
   | none, none =>
     match rl? with
     | some x =>
@@ -1385,13 +1444,14 @@ partial def fireDue (t : Millis) : EM Unit := do
         let trigs := ((e.owners.find? (·.1 == x.owner)).map (·.2)).getD []
         if let some t := trigs.find? (·.idx == x.trigIdx) then
           onTemplateTrigger x.owner t eid old new (replay := true)
-          resumeWoken
-      fireDue t
+          resumeWoken ENGINE_FUEL
+      fireDue n t
     | none => pure ()
 
 /-- `sun` triggers due at or before `t` (ms): schedule the next event, then
 run the action (`handle_event`). -/
-partial def fireSun (t : Millis) : EM Unit := do
+def fireSun (fuel : Nat) (t : Millis) : EM Unit := do
+  let n + 1 := fuel | emit [.log "error" FUEL_MSG]
   let e ← getE
   let some ((o, idx), at_) := e.sunNext.find? (·.2 ≤ (t : Int) * 1000) | return
   let trig? := ((e.owners.find? (·.1 == o)).map (·.2)).bind fun ts => ts.find? (·.idx == idx)
@@ -1407,13 +1467,14 @@ partial def fireSun (t : Millis) : EM Unit := do
     fire o { id := tr.id, idx := tr.idx, platform := "sun", description := desc,
              value := triggerValue tr "sun" [("description", .str desc), ("event", .str ev),
                ("offset", .timedelta off)] }
-    resumeWoken
+    resumeWoken ENGINE_FUEL
   | _, _ => setE { e with sunNext := rest }
-  fireSun t
+  fireSun n t
 
 /-- Time-trigger entities due at or before `t` (ms): each fires once, with
 `now` the scheduled instant in local time (`async_track_point_in_time`). -/
-partial def fireTimePoints (t : Millis) : EM Unit := do
+def fireTimePoints (fuel : Nat) (t : Millis) : EM Unit := do
+  let n + 1 := fuel | emit [.log "error" FUEL_MSG]
   let e ← getE
   let due : List ((Owner × Nat × String × Int) × Int) := e.timeEnt.filterMap fun (k, sc) =>
     match sc with
@@ -1435,8 +1496,8 @@ partial def fireTimePoints (t : Millis) : EM Unit := do
         fire o { id := tr.id, idx := tr.idx, platform := "time", entityId := some eid, description := desc,
                  value := triggerValue tr "time" [("now", .datetime at_ (some tz)),
                    ("description", .str desc), ("entity_id", .str eid)] }
-        resumeWoken
-  fireTimePoints t
+        resumeWoken ENGINE_FUEL
+  fireTimePoints n t
 
 /-- Advance the clock to `now`, firing time triggers second by second. -/
 def advanceTo (now : Instant) : EM Unit := do
@@ -1447,15 +1508,15 @@ def advanceTo (now : Instant) : EM Unit := do
   for sec in List.range' start (target + 1 - start) do
     let e ← getE
     setE { e with now := { utc := sec * 1000, tzOffsetSec := now.tzOffsetSec } }
-    fireDue (sec * 1000)
-    fireSun (sec * 1000)
-    fireTimePoints (sec * 1000)
+    fireDue ENGINE_FUEL (sec * 1000)
+    fireSun ENGINE_FUEL (sec * 1000)
+    fireTimePoints ENGINE_FUEL (sec * 1000)
     fireTimeTriggers sec now.tzOffsetSec
     -- a templated `for:` that rendered to 0 is due at once
-    fireDue (sec * 1000)
+    fireDue ENGINE_FUEL (sec * 1000)
   let e ← getE
   setE { e with now := now, lastSec := max e.lastSec target }
-  fireDue now.utc
+  fireDue ENGINE_FUEL now.utc
 
 def initArmed : EM Unit := do
   for (a, ai) in (← getE).automations.zipIdx do
@@ -1471,8 +1532,8 @@ def handle : Input → EM Unit
     onStateChanged eid old new
     -- `async_call_later(hass, 0, ...)`: a templated `for:` that rendered to 0
     -- fires on the next loop iteration, before the next input
-    fireDue now.utc
-  | .event ty data now => do advanceTo now; onEvent ty data; resumeWoken
+    fireDue ENGINE_FUEL now.utc
+  | .event ty data now => do advanceTo now; onEvent ty data; resumeWoken ENGINE_FUEL
   | .tick now => advanceTo now
   | .serviceResult cid ok kind msg now resp => do
     advanceTo now
@@ -1482,10 +1543,10 @@ def handle : Input → EM Unit
         | _ => false) |
       return  -- run was stopped meanwhile (restart): ignore
     match resumeService r ok kind msg (Template.Value.ofJson resp) with
-    | .next r' => setE (replaceRun e r'); drive r'
+    | .next r' => setE (replaceRun e r'); engine.drive r'
     | .blocked r' | .spawn r' .. => setE (replaceRun e r')  -- not produced by resumeService
-    | .done end_ => finishRun r end_
-    resumeWoken
+    | .done end_ => engine.finishRun r end_
+    resumeWoken ENGINE_FUEL
 
 /-- The engine's single entry point. -/
 def Engine.step (e : Engine) (i : Input) : Engine × List Cmd :=

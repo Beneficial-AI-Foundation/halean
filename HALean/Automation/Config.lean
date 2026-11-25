@@ -748,6 +748,21 @@ def automationEntityIds (raw : List Json) (taken : List String) : List (Option S
       out := out ++ [none]
   return out
 
+/-- `max` of `make_script_schema`: `vol.All(vol.Coerce(int), vol.Range(min=2))`,
+default 10. `int()` of a bool, a number (truncated) or a numeric string. -/
+def maxRuns? (j : Json) : D Nat :=
+  match field? j "max" with
+  | none => pure 10
+  | some v =>
+    let i? : Option Int := match v with
+      | .bool b => some (if b then 1 else 0)
+      | .num n => some (n.mantissa.tdiv (10 ^ n.exponent))
+      | .str s => Template.parseIntChars s.toList
+      | _ => none
+    match i? with
+    | none => throw s!"expected int at 'max'. Got {v.compress}"
+    | some i => if i < 2 then throw "value must be at least 2 at 'max'" else pure i.toNat
+
 /-- Decode one automation, the `listNo`-th in the configuration, whose
 entity id is `entityId` (see `automationEntityIds`). -/
 def decodeAutomation (j : Json) (listNo : Nat := 0) (entityId : Option String := none) :
@@ -786,9 +801,7 @@ def decodeAutomation (j : Json) (listNo : Nat := 0) (entityId : Option String :=
     | some "queued" => pure .queued
     | some "parallel" => pure .parallel
     | some m => throw s!"unknown mode {m}"
-  let maxRuns := match field? j "max" with
-    | some (.num n) => n.mantissa.toNat
-    | _ => 10
+  let maxRuns ← maxRuns? j
   return { id, alias, triggers := trigs.filterMap (fun x => x), conditions := conds,
            actions := acts.filterMap (fun x => x), mode, maxRuns,
            variables := mvars, triggerVars := tvars, entityId, uniqueId := str? j "id" }

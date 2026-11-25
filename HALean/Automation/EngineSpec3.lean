@@ -132,7 +132,7 @@ theorem triggerAutomation_start (ai : Nat) (tv : TriggerVars) (e : Engine) (acc 
     (hc : checkAutomationConditions (condEnvOf e tv vars) a.conditions = true)
     (hr : admit a.mode a.maxRuns (runsOf e ai).length = .start) :
     (triggerAutomation ai tv).run (e, acc) =
-      (drive (newRun e ai a tv vars .ready)).run
+      (engine.drive (newRun e ai a tv vars .ready)).run
         (withRun e ai (newRun e ai a tv vars .ready),
          acc ++ [.automationTriggered a.id a.alias tv.description]) := by
   unfold trigEnv at hv
@@ -152,7 +152,7 @@ theorem triggerAutomation_restart (ai : Nat) (tv : TriggerVars) (e : Engine) (ac
     (hc : checkAutomationConditions (condEnvOf e tv vars) a.conditions = true)
     (hr : admit a.mode a.maxRuns (runsOf e ai).length = .restart) :
     (triggerAutomation ai tv).run (e, acc) =
-      (drive (newRun e ai a tv vars .ready)).run
+      (engine.drive (newRun e ai a tv vars .ready)).run
         ((runsOf e ai).foldl (fun e old => removeRun e old.id)
             (withRun e ai (newRun e ai a tv vars .ready)),
          acc ++ [.automationTriggered a.id a.alias tv.description]) := by
