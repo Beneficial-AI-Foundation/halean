@@ -70,3 +70,11 @@ import HALean.Template.RenderSpec3
 import HALean.Template.SyntaxSpec2
 import HALean.Template.TimeSpec
 import HALean.Template.ValueSpec
+import HALean.Helpers.Fnmatch
+import HALean.Helpers.FnmatchSpec
+import HALean.Helpers.EntityFilter
+import HALean.Helpers.EntityFilterSpec
+import HALean.Helpers.EntityValues
+import HALean.Helpers.EntityValuesSpec
+import HALean.Helpers.Redact
+import HALean.Helpers.RedactSpec
