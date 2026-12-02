@@ -369,4 +369,11 @@ theorem delItem_existing (it : NNItems E) (h : Inv it) (key : String) (old : E)
 
 end NNItems
 
+/-- `f <$> x` succeeds exactly when `x` does. -/
+theorem exceptMap_eq_ok {ε α β : Type} (f : α → β) (x : Except ε α) (b : β)
+    (h : f <$> x = .ok b) : ∃ a, x = .ok a ∧ f a = b := by
+  cases x with
+  | error e => cases h
+  | ok a => exact ⟨a, rfl, by simpa [Functor.map, Except.map] using h⟩
+
 end HALean.Registry
