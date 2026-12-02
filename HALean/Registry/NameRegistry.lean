@@ -247,6 +247,14 @@ def generateIdFromName {E : Type} (data : PyDict E) (name : String) : Except Reg
     | some s => pure s
     | none => throw (.unsupported "generate_id_from_name: out of fuel")
 
+/-- `[data[key] for key in keys]`: `data[key]` is a `KeyError` for a key that is
+not stored. -/
+def entriesOfKeys {E : Type} (data : PyDict E) (ks : List String) : Except RegError (List E) :=
+  ks.mapM fun k =>
+    match data.get? k with
+    | some e => pure e
+    | none => throw (.keyError k)
+
 /-- `UNDEFINED` handling shared by the `async_update` methods: the new value
 of a field (`value if value is not UNDEFINED and value != old`, else `old`).
 `eq` is Python's `==` for the field's type. -/

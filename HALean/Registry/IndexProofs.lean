@@ -276,11 +276,9 @@ theorem mem_keys_iff {α : Type} (d : PyDict α) (k : String) :
 
 theorem mapM_lookup_ok {E : Type} (data : PyDict E) :
     ∀ (ks : List String), (∀ k ∈ ks, ∃ e, data.get? k = some e) →
-    ∃ L, ks.mapM (fun k =>
-        match data.get? k with
-        | some e => (pure e : Except RegError E)
-        | none => throw (RegError.keyError k)) = .ok L ∧
+    ∃ L, entriesOfKeys data ks = .ok L ∧
       ∀ x, x ∈ L ↔ ∃ k ∈ ks, data.get? k = some x := by
+  unfold entriesOfKeys
   intro ks
   induction ks with
   | nil => intro _; exact ⟨[], rfl, by simp⟩
@@ -306,10 +304,7 @@ lists under `value` is stored: it succeeds, and gives exactly the stored
 entries of those keys. -/
 theorem entriesOfIndex_ok {E : Type} (data : PyDict E) (index : PyDict (PyDict Bool)) (value : String)
     (h : ∀ k, idxMem index value k → ∃ e, data.get? k = some e) :
-    ∃ L, ((index.get? value).getD []).keys.mapM (fun k =>
-        match data.get? k with
-        | some e => (pure e : Except RegError E)
-        | none => throw (RegError.keyError k)) = .ok L ∧
+    ∃ L, entriesOfKeys data ((index.get? value).getD []).keys = .ok L ∧
       ∀ x, x ∈ L ↔ ∃ k, idxMem index value k ∧ data.get? k = some x := by
   have hall : ∀ k ∈ ((index.get? value).getD []).keys, ∃ e, data.get? k = some e := by
     intro k hk

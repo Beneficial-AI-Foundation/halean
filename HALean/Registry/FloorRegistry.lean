@@ -65,10 +65,7 @@ def delItem (s : FloorItems) (key : String) : Except RegError FloorItems :=
 
 /-- `get_floors_for_alias` -/
 def getFloorsForAlias (s : FloorItems) (alias : String) : Except RegError (List FloorEntry) :=
-  ((s.aliasesIndex.get? (normalizeName alias)).getD []).keys.mapM fun k =>
-    match s.data.get? k with
-    | some e => pure e
-    | none => throw (.keyError k)
+  entriesOfKeys s.data ((s.aliasesIndex.get? (normalizeName alias)).getD []).keys
 
 end FloorItems
 

@@ -121,10 +121,7 @@ def delItem (s : AreaItems) (key : String) : Except RegError AreaItems :=
 for a key the index holds but the data does not. -/
 def entriesOf (s : AreaItems) (index : PyDict (PyDict Bool)) (value : String) :
     Except RegError (List AreaEntry) :=
-  ((index.get? value).getD []).keys.mapM fun k =>
-    match s.data.get? k with
-    | some e => pure e
-    | none => throw (.keyError k)
+  entriesOfKeys s.data ((index.get? value).getD []).keys
 
 /-- `get_areas_for_label` -/
 def getAreasForLabel (s : AreaItems) (label : String) : Except RegError (List AreaEntry) :=
