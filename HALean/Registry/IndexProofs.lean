@@ -334,4 +334,93 @@ theorem entriesOfIndex_ok {E : Type} (data : PyDict E) (index : PyDict (PyDict B
     rw [mem_keys_iff]
     simp [hg, hc]
 
+/-! ## `async_reorder` -/
+
+theorem keys_set_new {α : Type} (d : PyDict α) (k : String) (v : α) (h : k ∉ d.keys) :
+    (d.set k v).keys = d.keys ++ [k] := by
+  induction d with
+  | nil => simp [PyDict.set, PyDict.keys]
+  | cons p t ih =>
+    obtain ⟨a, b⟩ := p
+    simp only [PyDict.keys, List.map_cons, List.mem_cons, not_or] at h ih ⊢
+    simp only [PyDict.set]
+    have hne : a ≠ k := fun e => h.1 e.symm
+    simp [hne]
+    exact ih h.2
+
+theorem reorder_foldlM {E : Type} (data : PyDict E) :
+    ∀ (ids : List String) (acc : PyDict E),
+    (∀ id ∈ ids, ∃ v, data.get? id = some v) →
+    ∃ d', ids.foldlM (fun d id =>
+        match data.get? id with
+        | some v => (pure (d.set id v) : Except RegError (PyDict E))
+        | none => throw (RegError.keyError id)) acc = .ok d' ∧
+      (∀ k, d'.get? k = if k ∈ ids then data.get? k else acc.get? k) ∧
+      (ids.Nodup → (∀ id ∈ ids, id ∉ acc.keys) → d'.keys = acc.keys ++ ids) := by
+  intro ids
+  induction ids with
+  | nil => intro acc _; exact ⟨acc, rfl, by simp, by simp⟩
+  | cons a t ih =>
+    intro acc h
+    obtain ⟨v, hv⟩ := h a (List.mem_cons_self ..)
+    obtain ⟨d', h1, h2, h3⟩ := ih (acc.set a v) (fun id hid => h id (List.mem_cons_of_mem _ hid))
+    refine ⟨d', ?_, ?_, ?_⟩
+    · simp only [List.foldlM_cons, hv]
+      exact h1
+    · intro k
+      rw [h2, PyDict.get?_set]
+      by_cases hk : k = a
+      · subst hk; simp [hv]
+      · by_cases hkt : k ∈ t
+        · simp [hkt, hk]
+        · simp [hkt, hk]
+    · intro hnd hnot
+      have hnd' := List.nodup_cons.1 hnd
+      have hka : a ∉ acc.keys := hnot a (List.mem_cons_self ..)
+      rw [h3 hnd'.2 (by
+        intro id hid
+        rw [keys_set_new acc a v hka]
+        simp only [List.mem_append, List.mem_singleton, not_or]
+        exact ⟨hnot id (List.mem_cons_of_mem _ hid), fun e => hnd'.1 (e ▸ hid)⟩),
+        keys_set_new acc a v hka]
+      simp
+
+/-- `async_reorder` with a list of ids that has the same members as the keys:
+it succeeds, the lookups are unchanged and, when the ids are distinct, the
+keys are exactly the ids in the given order. -/
+theorem reorderData_spec {E : Type} (data : PyDict E) (ids : List String) (msg : String)
+    (h : setEq ids data.keys = true) :
+    ∃ d', reorderData data ids msg = .ok d' ∧ (∀ k, d'.get? k = data.get? k) ∧
+      (ids.Nodup → d'.keys = ids) := by
+  have hsub : ∀ k, k ∈ ids ↔ k ∈ data.keys := by
+    intro k
+    simp only [setEq, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem, decide_eq_true_eq] at h
+    exact ⟨fun hk => h.1 k hk, fun hk => h.2 k hk⟩
+  have hall : ∀ id ∈ ids, ∃ v, data.get? id = some v := by
+    intro id hid
+    have := (mem_keys_iff _ _).1 ((hsub id).1 hid)
+    exact (PyDict.contains_iff _ _).1 this
+  obtain ⟨d', h1, h2, h3⟩ := reorder_foldlM data ids [] hall
+  refine ⟨d', ?_, ?_, ?_⟩
+  · simp only [reorderData, h, ite_true]; exact h1
+  · intro k
+    rw [h2]
+    by_cases hk : k ∈ ids
+    · simp [hk]
+    · simp only [hk, ite_false, PyDict.get?]
+      have : ¬ data.contains k = true := fun hc => hk ((hsub k).2 ((mem_keys_iff _ _).2 hc))
+      cases hg : data.get? k
+      · rfl
+      · exact absurd (by simp [PyDict.contains, hg]) this
+  · intro hnd
+    simpa [PyDict.keys] using h3 hnd (by simp [PyDict.keys])
+
+/-- `async_reorder` with ids that do not have exactly the keys' members raises
+`ValueError` with the registry's message. -/
+theorem reorderData_error {E : Type} (data : PyDict E) (ids : List String) (msg : String)
+    (h : setEq ids data.keys = false) :
+    reorderData data ids msg = .error (.valueError msg) := by
+  simp [reorderData, h]
+  rfl
+
 end HALean.Registry

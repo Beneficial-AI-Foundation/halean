@@ -248,7 +248,7 @@ theorem setItem_existing (it : NNItems E) (h : Inv it) (key : String) (e old : E
     (hk : it.data.get? key = some old)
     (hn : NNEntry.normalizedName e = NNEntry.normalizedName old ∨
       it.names.get? (NNEntry.normalizedName e) = none) :
-    ∃ it', it.setItem key e = .ok it' ∧ Inv it' ∧ it'.data = it.data.set key e := by
+    ∃ it', it.setItem key e = .ok it' ∧ Inv it' ∧ it'.data = it.data.set key e ∧ it'.names = PyDict.set (it.names.filter (fun p => p.1 != NNEntry.normalizedName old)) (NNEntry.normalizedName e) e := by
   have hc : it.data.contains key = true := by simp [PyDict.contains, hk]
   have hno : it.names.get? (NNEntry.normalizedName old) = some old := h.names_of_data key old hk
   have hdel : it.names.del (NNEntry.normalizedName old) =
@@ -257,7 +257,7 @@ theorem setItem_existing (it : NNItems E) (h : Inv it) (key : String) (e old : E
   have hchk : ¬ (NNEntry.normalizedName e != NNEntry.normalizedName old &&
       (it.names.get? (NNEntry.normalizedName e)).isSome) = true := by
     rcases hn with hn | hn <;> simp [hn]
-  refine ⟨{ data := it.data.set key e, names := PyDict.set (it.names.filter (fun p => p.1 != NNEntry.normalizedName old)) (NNEntry.normalizedName e) e }, ?_, ?_, rfl⟩
+  refine ⟨{ data := it.data.set key e, names := PyDict.set (it.names.filter (fun p => p.1 != NNEntry.normalizedName old)) (NNEntry.normalizedName e) e }, ?_, ?_, rfl, rfl⟩
   · show (NNItems.ops.setItem it key e) = _
     simp only [ItemOps.setItem, ops, hc, ite_true, unindexBase, hk]
     simp only [hchk, hdel]
@@ -366,6 +366,75 @@ theorem delItem_existing (it : NNItems E) (h : Inv it) (key : String) (old : E)
   · simp [hd1]
   · simp [hn1]
   · intro k hkk; simp [hd1, hkk]
+
+
+open PyDict in
+/-- `del items[key]` of a stored key, as a value. -/
+theorem delItem_eq (it : NNItems E) (h : Inv it) (key : String) (old : E)
+    (hk : it.data.get? key = some old) :
+    it.delItem key = .ok { data := it.data.filter (fun p => p.1 != key), names := it.names.filter (fun p => p.1 != NNEntry.normalizedName old) } := by
+  have hno : it.names.get? (NNEntry.normalizedName old) = some old := h.names_of_data key old hk
+  have hdel : it.names.del (NNEntry.normalizedName old) =
+      some (it.names.filter (fun p => p.1 != NNEntry.normalizedName old)) := by
+    simp [PyDict.del, PyDict.contains, hno]
+  have hdd : it.data.del key = some (it.data.filter (fun p => p.1 != key)) := by
+    simp [PyDict.del, PyDict.contains, hk]
+  show (NNItems.ops.delItem it key) = _
+  simp only [ItemOps.delItem, ops, unindexBase, hk, hdel]
+  show (match PyDict.del it.data key with
+    | some d => (Except.ok ({ data := d, names := it.names.filter (fun p => p.1 != NNEntry.normalizedName old) } : NNItems E) : Except RegError (NNItems E))
+    | none => throw (RegError.keyError key)) = _
+  rw [hdd]
+
+end NNItems
+
+namespace NNItems
+variable {E : Type} [NNEntry E]
+open PyDict in
+/-- The base `_unindex_entry` of a stored key, when the replacement's name is
+unchanged or free: it drops the old name from the name index. -/
+theorem unindexBase_some_eq (it : NNItems E) (h : Inv it) (key : String) (e old : E)
+    (hk : it.data.get? key = some old)
+    (hn : NNEntry.normalizedName e = NNEntry.normalizedName old ∨
+      it.names.get? (NNEntry.normalizedName e) = none) :
+    it.unindexBase key (some e) =
+      .ok { it with names := it.names.filter (fun p => p.1 != NNEntry.normalizedName old) } := by
+  have hno : it.names.get? (NNEntry.normalizedName old) = some old := h.names_of_data key old hk
+  have hdel : it.names.del (NNEntry.normalizedName old) =
+      some (it.names.filter (fun p => p.1 != NNEntry.normalizedName old)) := by
+    simp [PyDict.del, PyDict.contains, hno]
+  have hchk : ¬ (NNEntry.normalizedName e != NNEntry.normalizedName old &&
+      (it.names.get? (NNEntry.normalizedName e)).isSome) = true := by
+    rcases hn with hn | hn <;> simp [hn]
+  simp only [unindexBase, hk, hchk, hdel]
+  rfl
+
+/-- The base `_unindex_entry` refuses a replacement whose normalized name
+differs from the old one and is already indexed. -/
+theorem unindexBase_name_in_use (it : NNItems E) (key : String) (e old : E)
+    (hk : it.data.get? key = some old)
+    (hne : NNEntry.normalizedName e ≠ NNEntry.normalizedName old)
+    (hin : it.names.get? (NNEntry.normalizedName e) ≠ none) :
+    it.unindexBase key (some e) = .error (.valueError
+      s!"The name {NNEntry.name e} ({NNEntry.normalizedName e}) is already in use") := by
+  have hs : (it.names.get? (NNEntry.normalizedName e)).isSome = true := by
+    cases h : it.names.get? (NNEntry.normalizedName e) <;> simp_all
+  simp only [unindexBase, hk]
+  simp [hne, hs]
+  rfl
+
+open PyDict in
+/-- The base `_unindex_entry` of a stored key without a replacement. -/
+theorem unindexBase_none_eq (it : NNItems E) (h : Inv it) (key : String) (old : E)
+    (hk : it.data.get? key = some old) :
+    it.unindexBase key none =
+      .ok { it with names := it.names.filter (fun p => p.1 != NNEntry.normalizedName old) } := by
+  have hno : it.names.get? (NNEntry.normalizedName old) = some old := h.names_of_data key old hk
+  have hdel : it.names.del (NNEntry.normalizedName old) =
+      some (it.names.filter (fun p => p.1 != NNEntry.normalizedName old)) := by
+    simp [PyDict.del, PyDict.contains, hno]
+  simp only [unindexBase, hk, hdel]
+  rfl
 
 end NNItems
 
