@@ -131,7 +131,8 @@ theorem index_eq (s1 : AreaItems) (key : String) (e : AreaEntry) :
 theorem setItem_new_key (s : AreaItems) (h : Inv s) (key : String) (e : AreaEntry)
     (hk : s.data.get? key = none) (hn : s.names.get? (NNEntry.normalizedName e) = none)
     (he : e.floorId ≠ some "") :
-    ∃ s', s.setItem key e = .ok s' ∧ Inv s' ∧ s'.data = s.data.set key e := by
+    ∃ s', s.setItem key e = .ok s' ∧ Inv s' ∧ s'.data = s.data.set key e ∧
+      s'.names = PyDict.set s.names (NNEntry.normalizedName e) e := by
   obtain ⟨it', hnn, hinv, hd, hnames⟩ := NNItems.setItem_new_key s.toNNItems h.nn key e hk hn
   have hc : s.data.contains key = false := by simp [PyDict.contains, hk]
   have hit : it' = { data := s.data.set key e, names := PyDict.set s.names (NNEntry.normalizedName e) e } := by
@@ -141,7 +142,7 @@ theorem setItem_new_key (s : AreaItems) (h : Inv s) (key : String) (e : AreaEntr
     simp only [ItemOps.setItem, ops, hc]
     rfl
   rw [index_eq] at hs
-  refine ⟨_, hs, ⟨?_, ?_, ?_, ?_, ?_⟩, rfl⟩
+  refine ⟨_, hs, ⟨?_, ?_, ?_, ?_, ?_⟩, rfl, rfl⟩
   · show NNItems.Inv (NNItems.indexBase { data := s.data.set key e, names := s.names } key e)
     have : NNItems.indexBase { data := s.data.set key e, names := s.names } key e = it' := by
       rw [hit]; rfl

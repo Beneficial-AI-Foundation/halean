@@ -197,6 +197,16 @@ registries (not modelled): `del self.areas[area_id]`. -/
 def delete (r : AreaRegistry) (areaId : String) : Except RegError AreaRegistry :=
   r.delItem areaId
 
+/-- The two validations of `_async_update`: the humidity entity, then the
+temperature entity, each only for a new `Some` value that differs from the old
+one. -/
+def validateUpdate (states : States) (old : AreaEntry) (humidityEntityId temperatureEntityId : Upd (Option String)) :
+    Except RegError Unit := do
+  if humidityEntityId.differs old.humidityEntityId (· == ·) then
+    if let .set (some e) := humidityEntityId then validateHumidityEntity states e
+  if temperatureEntityId.differs old.temperatureEntityId (· == ·) then
+    if let .set (some e) := temperatureEntityId then validateTemperatureEntity states e
+
 /-- `_async_update` (`async_update` also fires the update event, not modelled).
 The humidity and temperature validations run, in that order, only for a new
 `Some` value that differs from the old one, before the name is considered. -/
@@ -208,10 +218,7 @@ def update (r : AreaRegistry) (states : States) (areaId : String)
     (temperatureEntityId : Upd (Option String) := .keep) (now : Millis) :
     Except RegError (AreaRegistry × AreaEntry) := do
   let some old := r.data.get? areaId | throw (.keyError areaId)
-  if humidityEntityId.differs old.humidityEntityId (· == ·) then
-    if let .set (some e) := humidityEntityId then validateHumidityEntity states e
-  if temperatureEntityId.differs old.temperatureEntityId (· == ·) then
-    if let .set (some e) := temperatureEntityId then validateTemperatureEntity states e
+  validateUpdate states old humidityEntityId temperatureEntityId
   let changed := aliases.differs old.aliases setEq || floorId.differs old.floorId (· == ·)
     || humidityEntityId.differs old.humidityEntityId (· == ·)
     || icon.differs old.icon (· == ·) || labels.differs old.labels setEq
