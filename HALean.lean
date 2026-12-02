@@ -92,3 +92,7 @@ import HALean.Helpers.EntityValues
 import HALean.Helpers.EntityValuesSpec
 import HALean.Helpers.Redact
 import HALean.Helpers.RedactSpec
+import HALean.Helpers2.IconSpec
+import HALean.Helpers2.LocationSpec
+import HALean.Helpers2.RateLimitSpec
+import HALean.Helpers2.TemperatureSpec

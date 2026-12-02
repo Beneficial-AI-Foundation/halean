@@ -3427,3 +3427,102 @@ entries:
     redact_map_keys, redactValue_keys_listed, redactValue_unlisted_scalar, redactValue_fns_listed, redact_idem
     (set of keys)'
   hash: e40d11dbcbfccdd6
+- python: helpers/ratelimit.py::KeyedRateLimit.async_has_timer
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.hasTimer
+  status: translated
+  notes: "timer map modelled as a partial map of delays; theorems in RateLimitSpec (hasTimer_cancelTimer, hasTimer_remove, triggered_hasTimer)"
+  hash: 19de33646e4aead7
+  deps: 73ca1e149c7e48ba
+- python: helpers/ratelimit.py::KeyedRateLimit.async_triggered
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.triggered
+  - HALean.Helpers2.KeyedRateLimit.cancelTimer
+  status: translated
+  notes: "`now or time.time()`: time.time() passed in as `clock`, 0.0 and None both take it; theorems triggered_hasTimer, triggered_other, triggered_stamp_now, triggered_stamp_zero, triggered_stamp_none (partial: properties, not a full specification)"
+  hash: d8616d8065388089
+  deps: 73ca1e149c7e48ba
+- python: helpers/ratelimit.py::KeyedRateLimit.async_cancel_timer
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.cancelTimer
+  status: translated
+  notes: "TimerHandle.cancel() is an effect and is not modelled; cancelling = removing the entry; theorems hasTimer_cancelTimer, cancelTimer_idem, cancelTimer_lastTriggered"
+  hash: 2d167a1af5a39ebb
+  deps: 73ca1e149c7e48ba
+- python: helpers/ratelimit.py::KeyedRateLimit.async_remove
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.remove
+  status: translated
+  notes: "timer cancellation is an effect and is not modelled; theorems hasTimer_remove, remove_lastTriggered. async_schedule_action is already mapped above (Automation.onTemplateTrigger); its pure scheduling decision is also HALean.Helpers2.KeyedRateLimit.scheduleAction with theorems scheduleAction_* in Helpers2/RateLimitSpec.lean (call_later, the action and the debug log are omitted)"
+  hash: 4f3c06fd9aff9cea
+  deps: 73ca1e149c7e48ba
+- python: helpers/temperature.py::display_temp
+  lean:
+  - HALean.Helpers2.displayTemp
+  - HALean.Helpers2.convertTemperature
+  - HALean.Helpers2.pyRoundToInt
+  status: translated
+  notes: "round(x) is an int and round(x, 1) / round(2x)/2.0 a float (Display keeps both); IEEE arithmetic identical to CPython; the isinstance(Number)/TypeError branch is unreachable for a Float argument; TemperatureConverter (util/unit_conversion.py) is not in the tracked upstream checkout, so its formulas are not drift-checked; round-trip bounds are not provable on Float; partial theorems in TemperatureSpec"
+  hash: f2c3ca1b1ae42fdc
+  deps: daede307c93d6380
+- python: helpers/location.py::has_location
+  lean:
+  - HALean.Helpers2.hasLocation
+  - HALean.Helpers2.getStateCoordinates
+  status: translated
+  notes: "on the Core State model; isinstance(state, State) always true; get_state_coordinates is also mapped (Automation.hasLocation, EntityState model); theorem hasLocation_iff (LocationSpec)"
+  hash: 1a9029e0ea72b404
+- python: helpers/location.py::closest
+  lean:
+  - HALean.Helpers2.closest
+  - HALean.Helpers2.pyMinBy
+  - HALean.Helpers2.closestKey
+  status: translated
+  notes: "min(key=...) keeps the first minimum; distance is the existing Vincenty translation (libm-dependent); theorems closest_eq_none, closest_mem, closest_minimal (assumes IEEE < is irreflexive and transitive, not provable for Float.lt), pyMinBy_minimal"
+  hash: 0e6b74167634934c
+  deps: bb43f35e40273f00
+- python: helpers/location.py::find_coordinates
+  lean:
+  - HALean.Helpers2.findCoordinates
+  - HALean.Helpers2.findCoordinatesAux
+  status: translated
+  notes: "recursion bounded by a fuel of states.length + 2 (sufficient by the recursion_history argument, not proved); logging omitted; theorems find_unknown, find_hasLocation, find_circular, find_stateText, find_nested"
+  hash: 744f661fcaffe2c3
+  deps: 2094d7afd084b1f2
+- python: helpers/location.py::resolve_zone
+  lean:
+  - HALean.Helpers2.resolveZone
+  status: translated
+  notes: "theorems resolveZone_none, resolveZone_some"
+  hash: 5aefad515a7b3c20
+- python: helpers/location.py::_get_location_from_attributes
+  lean:
+  - HALean.Helpers2.locationFromAttributes
+  status: translated
+  notes: "f-string of raw attribute values: str() of a float is repr (floatRepr), a missing attribute prints None"
+  hash: bca29c247f906c3c
+  deps: bb43f35e40273f00
+- python: helpers/icon.py::convert_shorthand_service_icon
+  lean:
+  - HALean.Helpers2.convertShorthandServiceIcon
+  status: proven
+  notes: "theorems convertShorthand_str and convertShorthand_of_not_str determine it"
+  hash: c59d2718de64b4e4
+- python: helpers/icon.py::_load_icons_file
+  lean:
+  - HALean.Helpers2.iconsFilePostLoad
+  status: translated
+  notes: "only the transformation after load_json_object (reading the file is I/O); Lean Json objects are key-ordered, Python dicts keep insertion order; theorems iconsFilePostLoad_noServices, iconsFilePostLoad_badServices"
+  hash: 46e689a7aeeb335e
+- python: helpers/icon.py::icon_for_battery_level
+  lean:
+  - HALean.Helpers2.iconForBatteryLevel
+  status: translated
+  notes: "lru_cache omitted; int/int true division and round-half-even as CPython; the interior rounding branches are not provable on Float, checked by #guard sweeps over levels -1000..1000; branch theorems iconForBatteryLevel_*"
+  hash: aff8d0ec8909c075
+- python: helpers/icon.py::icon_for_signal_level
+  lean:
+  - HALean.Helpers2.iconForSignalLevel
+  status: proven
+  notes: "theorem iconForSignalLevel_eq determines it"
+  hash: 1ddb2181e31dc3ba
