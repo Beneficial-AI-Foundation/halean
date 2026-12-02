@@ -96,3 +96,11 @@ import HALean.Helpers2.IconSpec
 import HALean.Helpers2.LocationSpec
 import HALean.Helpers2.RateLimitSpec
 import HALean.Helpers2.TemperatureSpec
+import HALean.EntityRegistry.Entry
+import HALean.EntityRegistry.Items
+import HALean.EntityRegistry.Names
+import HALean.EntityRegistry.Registry
+import HALean.EntityRegistry.ItemsSpec
+import HALean.EntityRegistry.RegistrySpec
+import HALean.EntityRegistry.IdSpec
+import HALean.EntityRegistry.RegistrySpec2
