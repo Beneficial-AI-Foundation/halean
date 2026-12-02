@@ -70,3 +70,7 @@ import HALean.Template.RenderSpec3
 import HALean.Template.SyntaxSpec2
 import HALean.Template.TimeSpec
 import HALean.Template.ValueSpec
+import HALean.Helpers2.IconSpec
+import HALean.Helpers2.LocationSpec
+import HALean.Helpers2.RateLimitSpec
+import HALean.Helpers2.TemperatureSpec
