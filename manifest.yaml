@@ -280,7 +280,7 @@ entries:
     TRIGGER_ATTRIBUTE_SCHEMA (match_all) with one; entity ids lower-cased; a registry id (uuid) or a
     non-string attribute name is refused
   hash: de58be0adb3f4f4a
-  deps: d9cf865a8b9a80a5
+  deps: b6dd77f0a8a383f2
 - python: components/homeassistant/triggers/numeric_state.py::async_attach_trigger
   lean:
   - HALean.Automation.addPeriodPending
@@ -649,7 +649,7 @@ entries:
     compEntityIds) written into the target last; templated entity_id normalised like comp_entity_ids_or_uuids
     (no registry UUIDs)'
   hash: bacbd2c6d576e1d4
-  deps: ab900a67d827e48a
+  deps: 2937cbd64340eeb9
 - python: helpers/config_validation.py::service
   lean:
   - HALean.Automation.decodeAction
@@ -1247,7 +1247,6 @@ entries:
   - HALean.Automation.stateHasZoneInfo
   status: translated
   hash: fb41ae6e80ee8beb
-  deps: 1c04c5c1b7ca4bc7
 - python: components/zone/condition.py::zone
   lean:
   - HALean.Automation.zoneCondition
@@ -1820,7 +1819,7 @@ entries:
     last_triggered other than this.attributes.last_triggered, templates using names that are not fields,
     variables or passed by other scripts. Selectors are not validated'
   hash: 7efb00d1a6f51373
-  deps: 98962b14510e53b2
+  deps: 06649a4d675a266c
 - python: components/script/config.py::async_validate_config
   lean:
   - HALean.Script.decodeAll
@@ -2007,7 +2006,7 @@ entries:
   - HALean.Script.unavailableAttributes
   status: translated
   hash: fcf81cfed5d984d5
-  deps: 232f2791f4ba7793
+  deps: 9e921435c35a8267
 - python: helpers/restore_state.py::RestoreStateData.async_restore_entity_removed
   lean:
   - HALean.Script.reloadScripts
@@ -2472,7 +2471,7 @@ entries:
   notes: capability, state, extra attributes, then unit_of_measurement, icon, friendly_name (no registry
     overrides)
   hash: a5f57aa304bfb598
-  deps: a15765661bb76824
+  deps: 6569fcaa3f0348ae
 - python: helpers/entity.py::ToggleEntity.async_toggle
   lean:
   - HALean.Helpers.InputBoolean.toggle
@@ -2945,3 +2944,879 @@ entries:
   notes: 'force_update: every write fires state_changed'
   hash: d9b49544828f26d0
   deps: 822e93079fe593e1
+- python: helpers/normalized_name_base_registry.py::normalize_name
+  lean:
+  - HALean.Registry.normalizeName
+  - HALean.Registry.removeSpaces
+  - HALean.Registry.casefold
+  status: translated
+  notes: 'casefold is ASCII-only (Char.toLower); Python casefolds full Unicode (ss for the sharp s). Theorems:
+    normalizeName_idem, normalizeName_no_space (NameRegistryProofs)'
+  hash: 2aa25e4422e7c4a9
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryEntry.__post_init__
+  lean:
+  - HALean.Registry.NNBase.normalizedName
+  - HALean.Registry.NNEntry.normalizedName
+  status: translated
+  notes: normalized_name is computed on demand instead of stored in the entry
+  hash: 5baff5ddb4104801
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems._unindex_entry
+  lean:
+  - HALean.Registry.NNItems.unindexBase
+  status: translated
+  notes: name-index part only; the ValueError check against the replacement entry is kept. Theorems unindexBase_name_in_use,
+    unindexBase_some_eq (NameRegistryProofs)
+  hash: 39eae31a87ba00ca
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems._index_entry
+  lean:
+  - HALean.Registry.NNItems.indexBase
+  status: translated
+  notes: name index only
+  hash: f7b43fd92ca0c054
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems.get_by_name
+  lean:
+  - HALean.Registry.NNItems.getByName
+  status: translated
+  notes: name normalized as in the index
+  hash: a9746846f751a8bf
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems.generate_id_from_name
+  lean:
+  - HALean.Registry.generateIdFromName
+  - HALean.Registry.genLoop
+  status: translated
+  notes: bounded retry loop (fuel) instead of an unbounded while; slugify is ASCII-only (slugify?), non-ASCII
+    input gives RegError.unsupported; fuel sufficiency is not proven
+  hash: 8279ed396fb15b18
+- python: helpers/registry.py::BaseRegistryItems.__setitem__
+  lean:
+  - HALean.Registry.ItemOps.setItem
+  - HALean.Registry.NNItems.setItem
+  status: translated
+  notes: 'generic over the per-container index hooks; index consistency preserved on new key and on replacement
+    (NameRegistryProofs: setItem_new_key, setItem_existing, setItem_name_in_use)'
+  hash: c93b7f0f3c7d2275
+- python: helpers/registry.py::BaseRegistryItems.__delitem__
+  lean:
+  - HALean.Registry.ItemOps.delItem
+  - HALean.Registry.NNItems.delItem
+  status: translated
+  notes: unindex then delete; theorems delItem_missing, delItem_existing, delItem_eq (NameRegistryProofs)
+  hash: 6ed27ae762baa12e
+- python: helpers/registry.py::BaseRegistryItems._unindex_entry_value
+  lean:
+  - HALean.Registry.unindexEntryValue
+  - HALean.Registry.indexEntryValue
+  status: translated
+  notes: defaultdict(dict) index as PyDict (PyDict Bool); KeyError when the value or the key is absent;
+    indexEntryValue models the `index[value][key] = True` of the _index_entry methods
+  hash: 466b6161cbf85788
+- python: helpers/label_registry.py::LabelRegistry.async_get_label
+  lean:
+  - HALean.Registry.LabelRegistry.getLabel
+  status: translated
+  hash: 68ba8fcf3d79acd4
+  deps: 73ca1e149c7e48ba
+- python: helpers/label_registry.py::LabelRegistry.async_get_label_by_name
+  lean:
+  - HALean.Registry.LabelRegistry.getLabelByName
+  status: translated
+  hash: c451b75122c65017
+  deps: 73ca1e149c7e48ba
+- python: helpers/label_registry.py::LabelRegistry.async_list_labels
+  lean:
+  - HALean.Registry.LabelRegistry.listLabels
+  status: translated
+  hash: a21ae2237357cd71
+  deps: 73ca1e149c7e48ba
+- python: helpers/label_registry.py::LabelRegistry._generate_id
+  lean:
+  - HALean.Registry.LabelRegistry.generateId
+  status: translated
+  notes: see generate_id_from_name
+  hash: 8b23a0b630d1ddfa
+- python: helpers/label_registry.py::LabelRegistry.async_create
+  lean:
+  - HALean.Registry.LabelRegistry.create
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled. Theorems in LabelRegistrySpec
+  hash: e9fb35583813cefa
+  deps: 93c3ed3f7a917578
+- python: helpers/label_registry.py::LabelRegistry.async_delete
+  lean:
+  - HALean.Registry.LabelRegistry.delete
+  status: translated
+  notes: KeyError on a missing id; event and entity-registry/area clean-up not modelled. Theorems in LabelRegistrySpec
+  hash: fa543c089108de10
+  deps: 93c3ed3f7a917578
+- python: helpers/label_registry.py::LabelRegistry.async_update
+  lean:
+  - HALean.Registry.LabelRegistry.update
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; UNDEFINED is Upd. Theorems in LabelRegistrySpec
+  hash: 42394c5f84f7e396
+  deps: fa208621f808604e
+- python: helpers/label_registry.py::async_get_missing_label_ids
+  lean:
+  - HALean.Registry.LabelRegistry.missingLabelIds
+  status: translated
+  notes: registry passed explicitly instead of hass.data
+  hash: 2341a6d61fe54ac9
+  deps: a5fe73e8305acd37
+- python: helpers/floor_registry.py::FloorRegistryItems._index_entry
+  lean:
+  - HALean.Registry.FloorItems.index
+  status: translated
+  notes: name index and aliases index
+  hash: 1b5563b844982059
+- python: helpers/floor_registry.py::FloorRegistryItems._unindex_entry
+  lean:
+  - HALean.Registry.FloorItems.unindex
+  status: translated
+  notes: name index and aliases index
+  hash: 80083a725681c8ac
+- python: helpers/floor_registry.py::FloorRegistryItems.get_floors_for_alias
+  lean:
+  - HALean.Registry.FloorItems.getFloorsForAlias
+  status: translated
+  notes: KeyError if the alias index lists an id with no data (cannot happen while FloorItems.Inv holds)
+  hash: 47a10b6783a1369c
+- python: helpers/floor_registry.py::FloorRegistry.async_get_floor
+  lean:
+  - HALean.Registry.FloorRegistry.getFloor
+  status: translated
+  hash: 813a033aa4bc3f57
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry.async_get_floor_by_name
+  lean:
+  - HALean.Registry.FloorRegistry.getFloorByName
+  status: translated
+  hash: aa53969713744a63
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry.async_get_floors_by_alias
+  lean:
+  - HALean.Registry.FloorRegistry.getFloorsByAlias
+  status: translated
+  hash: 47360f12d85c62e7
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry.async_list_floors
+  lean:
+  - HALean.Registry.FloorRegistry.listFloors
+  status: translated
+  hash: 5aebbdc3676ec56d
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry._generate_id
+  lean:
+  - HALean.Registry.FloorRegistry.generateId
+  status: translated
+  notes: see generate_id_from_name
+  hash: 742bb3abf6bd1b39
+- python: helpers/floor_registry.py::FloorRegistry.async_create
+  lean:
+  - HALean.Registry.FloorRegistry.create
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled. Theorems in FloorRegistrySpec/FloorRegistrySpec2
+  hash: 6cc3addbbbfd6898
+  deps: 584be6f1367b786d
+- python: helpers/floor_registry.py::FloorRegistry.async_delete
+  lean:
+  - HALean.Registry.FloorRegistry.delete
+  status: translated
+  notes: KeyError on a missing id; event and area clean-up not modelled. Theorems in FloorRegistrySpec2
+  hash: b549dbfe245df8b5
+  deps: 584be6f1367b786d
+- python: helpers/floor_registry.py::FloorRegistry.async_update
+  lean:
+  - HALean.Registry.FloorRegistry.update
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; UNDEFINED is Upd. Theorems in FloorRegistrySpec2
+  hash: d5e6de079def9b01
+  deps: bc9915ee7e760491
+- python: helpers/floor_registry.py::FloorRegistry.async_reorder
+  lean:
+  - HALean.Registry.FloorRegistry.reorder
+  status: translated
+  notes: ids compared as a set, as upstream, although the message says "exactly once"; event not modelled.
+    Theorems in FloorRegistrySpec2
+  hash: 00ab9af4859119bb
+  deps: 584be6f1367b786d
+- python: helpers/area_registry.py::AreaRegistryItems._index_entry
+  lean:
+  - HALean.Registry.AreaItems.index
+  status: translated
+  notes: name, aliases, labels and floor indices
+  hash: 35433c2f913a183a
+- python: helpers/area_registry.py::AreaRegistryItems._unindex_entry
+  lean:
+  - HALean.Registry.AreaItems.unindex
+  status: translated
+  notes: the floor guard (`if entry.floor_id`) is kept, which leaves a floor id of "" indexed after deletion
+    (upstream quirk, theorem floor_empty_string_stale_index); the alias and label guards are dropped because
+    empty sets give no iterations
+  hash: 050673269b1a5f57
+- python: helpers/area_registry.py::AreaRegistryItems.get_areas_for_label
+  lean:
+  - HALean.Registry.AreaItems.getAreasForLabel
+  - HALean.Registry.AreaItems.entriesOf
+  status: translated
+  hash: 6521d36046d113ba
+- python: helpers/area_registry.py::AreaRegistryItems.get_areas_for_floor
+  lean:
+  - HALean.Registry.AreaItems.getAreasForFloor
+  - HALean.Registry.AreaItems.entriesOf
+  status: translated
+  hash: 8a6660e6636b5176
+- python: helpers/area_registry.py::AreaRegistryItems.get_areas_for_alias
+  lean:
+  - HALean.Registry.AreaItems.getAreasForAlias
+  - HALean.Registry.AreaItems.entriesOf
+  status: translated
+  hash: 567e77f8ee98d8fe
+- python: helpers/area_registry.py::AreaRegistry.async_get_area
+  lean:
+  - HALean.Registry.AreaRegistry.getArea
+  status: translated
+  hash: c7a4fd040abc53bb
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_get_area_by_name
+  lean:
+  - HALean.Registry.AreaRegistry.getAreaByName
+  status: translated
+  hash: f1e556ec9e136451
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_get_areas_by_alias
+  lean:
+  - HALean.Registry.AreaRegistry.getAreasByAlias
+  status: translated
+  hash: 6fd74a18b4f72c38
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_list_areas
+  lean:
+  - HALean.Registry.AreaRegistry.listAreas
+  status: translated
+  hash: a3aba434f019bbbf
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry._generate_id
+  lean:
+  - HALean.Registry.AreaRegistry.generateId
+  status: translated
+  notes: see generate_id_from_name
+  hash: 72c651324531e69b
+- python: helpers/area_registry.py::AreaRegistry.async_create
+  lean:
+  - HALean.Registry.AreaRegistry.create
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; humidity and temperature entities are validated against a States function. Theorems
+    in AreaRegistrySpec2
+  hash: b8dd76c8771525e9
+  deps: bc8fafb15e4c97b4
+- python: helpers/area_registry.py::AreaRegistry.async_get_or_create
+  lean:
+  - HALean.Registry.AreaRegistry.getOrCreate
+  status: translated
+  notes: see async_create
+  hash: a263a2370e2b629c
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_delete
+  lean:
+  - HALean.Registry.AreaRegistry.delete
+  status: translated
+  notes: KeyError on a missing id; the device and entity-registry clean-up (which upstream runs first)
+    and the event are not modelled. Theorems in AreaRegistrySpec2
+  hash: 1c202dd803a3d522
+  deps: 4f0549f3d14f34d9
+- python: helpers/area_registry.py::AreaRegistry.async_update
+  lean:
+  - HALean.Registry.AreaRegistry.update
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; UNDEFINED is Upd. Theorems in AreaRegistrySpec2
+  hash: a27db73285588617
+  deps: 7104ec748fd5edec
+- python: helpers/area_registry.py::AreaRegistry._async_update
+  lean:
+  - HALean.Registry.AreaRegistry.update
+  - HALean.Registry.AreaRegistry.validateUpdate
+  status: translated
+  notes: validation order humidity then temperature; see async_update
+  hash: 2c41be2ed36bff70
+  deps: 0cb7bf651ba02171
+- python: helpers/area_registry.py::AreaRegistry.async_reorder
+  lean:
+  - HALean.Registry.AreaRegistry.reorder
+  status: translated
+  notes: ids compared as a set, as upstream; event not modelled
+  hash: 2ee1227f5b1a0da6
+  deps: bc8fafb15e4c97b4
+- python: helpers/area_registry.py::async_entries_for_floor
+  lean:
+  - HALean.Registry.AreaRegistry.entriesForFloor
+  status: translated
+  notes: registry passed explicitly instead of hass.data
+  hash: 97fc58fda8731581
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::async_entries_for_label
+  lean:
+  - HALean.Registry.AreaRegistry.entriesForLabel
+  status: translated
+  notes: registry passed explicitly instead of hass.data
+  hash: 7999943fc00cf4cc
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::_validate_temperature_entity
+  lean:
+  - HALean.Registry.validateTemperatureEntity
+  - HALean.Registry.validateSensorEntity
+  status: translated
+  notes: entity registry and state machine as a States function
+  hash: ab105f8dd99b1178
+  deps: fed7a48b03b7195e
+- python: helpers/area_registry.py::_validate_humidity_entity
+  lean:
+  - HALean.Registry.validateHumidityEntity
+  - HALean.Registry.validateSensorEntity
+  status: translated
+  notes: entity registry and state machine as a States function
+  hash: 622e34fda1cf6b5a
+  deps: fed7a48b03b7195e
+- python: helpers/category_registry.py::CategoryRegistry.async_get_category
+  lean:
+  - HALean.Registry.CategoryRegistry.getCategory
+  status: translated
+  hash: f4e9bfff407e8a83
+  deps: 73ca1e149c7e48ba
+- python: helpers/category_registry.py::CategoryRegistry.async_list_categories
+  lean:
+  - HALean.Registry.CategoryRegistry.listCategories
+  status: translated
+  hash: 4cbd0bca0d686b72
+  deps: 73ca1e149c7e48ba
+- python: helpers/category_registry.py::CategoryRegistry.async_create
+  lean:
+  - HALean.Registry.CategoryRegistry.create
+  status: translated
+  notes: the ULID id and the clock are parameters; store and event not modelled. Theorems in CategoryRegistrySpec
+  hash: 6bd6f67a0c425c84
+  deps: a89095efd6c03163
+- python: helpers/category_registry.py::CategoryRegistry.async_delete
+  lean:
+  - HALean.Registry.CategoryRegistry.delete
+  status: translated
+  notes: KeyError of the scope or id; an emptied scope stays. Theorems in CategoryRegistrySpec
+  hash: bca34f8bea98e8d8
+  deps: a89095efd6c03163
+- python: helpers/category_registry.py::CategoryRegistry.async_update
+  lean:
+  - HALean.Registry.CategoryRegistry.update
+  status: translated
+  notes: the clock is a parameter; store and event not modelled. Theorems in CategoryRegistrySpec
+  hash: e2f7e20c6a9f9a9b
+  deps: d0de01fbd2ce10e9
+- python: helpers/category_registry.py::CategoryRegistry._async_ensure_name_is_available
+  lean:
+  - HALean.Registry.CategoryRegistry.ensureNameIsAvailable
+  status: translated
+  notes: names compared with casefold only (spaces count), unlike normalize_name; ASCII casefold. Theorems
+    ensureNameIsAvailable_iff, ensureNameIsAvailable_error
+  hash: d279d34701045b8f
+  deps: 73ca1e149c7e48ba
+- python: helpers/entityfilter.py::EntityFilter.__init__
+  lean:
+  - HALean.Helpers.EntityFilter.Config.sets
+  - HALean.Helpers.EntityFilter.Config.emptyFilter
+  status: translated
+  notes: 'the sets and compiled glob patterns, and empty_filter; theorem emptyFilter_iff (partial: a property,
+    not a specification)'
+  hash: 0dd74c7cb05a4d0f
+  deps: e79e381df66e4de1
+- python: helpers/entityfilter.py::EntityFilter.explicitly_included
+  lean:
+  - HALean.Helpers.EntityFilter.Config.explicitlyIncluded
+  status: translated
+  notes: 'partial theorems (properties, not a specification of the function): explicitlyIncluded_accepted'
+  hash: 1193c3bad999ef57
+- python: helpers/entityfilter.py::EntityFilter.explicitly_excluded
+  lean:
+  - HALean.Helpers.EntityFilter.Config.explicitlyExcluded
+  status: translated
+  hash: f6fa1750da744743
+- python: helpers/entityfilter.py::EntityFilter.get_filter
+  lean:
+  - HALean.Helpers.EntityFilter.Config.filter
+  status: translated
+  hash: 0cd33501380c1537
+- python: helpers/entityfilter.py::EntityFilter.__call__
+  lean:
+  - HALean.Helpers.EntityFilter.Config.filter
+  status: translated
+  hash: ca63f472acce9cfa
+- python: helpers/entityfilter.py::convert_filter
+  lean:
+  - HALean.Helpers.EntityFilter.Config.sets
+  status: translated
+  hash: 0418ed471178d0e7
+- python: helpers/entityfilter.py::convert_include_exclude_filter
+  lean:
+  - HALean.Helpers.EntityFilter.convertIncludeExcludeFilter
+  status: translated
+  hash: b0da9ae13826bda4
+  deps: 1c9549f4dfc863f3
+- python: helpers/entityfilter.py::_convert_globs_to_pattern
+  lean:
+  - HALean.Helpers.EntityFilter.convertGlobs
+  - HALean.Helpers.EntityFilter.patMatches
+  - HALean.Helpers.Fnmatch.translate
+  - HALean.Helpers.Fnmatch.matchToks
+  status: translated
+  notes: 'fnmatch.translate (Python 3.14, stdlib) is translated as tokens; theorems matchToks_iff (the
+    regex language), globMatch_plain, globMatch_star, globMatch_question, matchToks_lits_star, translate_star_star,
+    patMatches_convertGlobs (union of globs); partial: not a specification of translate''s bracket parsing'
+  hash: a1f0d535bb1cb967
+- python: helpers/entityfilter.py::generate_filter
+  lean:
+  - HALean.Helpers.EntityFilter.generateFilter
+  status: translated
+  hash: 509f073d4407614f
+- python: helpers/entityfilter.py::_generate_filter_from_sets_and_pattern_lists
+  lean:
+  - HALean.Helpers.EntityFilter.Sets.filter
+  status: translated
+  notes: 'ValueError from split_entity_id is none; partial theorems (properties, not a specification of
+    the function): filter_no_filter, only_includes_iff, only_excludes_iff, explicit_exclude_not_accepted,
+    include_entity_wins, include_entity_no_excludes, case5_both_lists, only_includes_invalid_id_raises,
+    filter_isSome_of_valid, exclude_mono, include_mono'
+  hash: 78e14758bb5d2067
+  deps: 0770c5750f096199
+- python: helpers/entity_values.py::EntityValues.__init__
+  lean:
+  - HALean.Helpers.EntityValues.EntityValues.mk'
+  - HALean.Helpers.EntityValues.compileGlobs
+  status: translated
+  notes: 'glob table keyed by the compiled pattern: equal translations collapse (first position, last
+    value)'
+  hash: a2c02bc96ad12d2e
+- python: helpers/entity_values.py::EntityValues.get
+  lean:
+  - HALean.Helpers.EntityValues.EntityValues.get
+  status: translated
+  notes: 'partial theorems (properties, not a specification of the function): get_lookup (the value of
+    every key), get_none_of_invalid, get_empty'
+  hash: 3c2f879872d85f81
+  deps: 0770c5750f096199
+- python: helpers/redact.py::partial_redact
+  lean:
+  - HALean.Helpers.Redact.partialRedactStr
+  - HALean.Helpers.Redact.partialRedact
+  status: translated
+  notes: 'partial theorems (properties, not a specification of the function): partialRedactStr_short,
+    partialRedactStr_long, partialRedactStr_zero, partialRedact_nonstr'
+  hash: fda659d7d8f51d71
+  deps: af304b4b2fd19b38
+- python: helpers/redact.py::async_redact_data
+  lean:
+  - HALean.Helpers.Redact.redact
+  - HALean.Helpers.Redact.redactList
+  - HALean.Helpers.Redact.redactMap
+  - HALean.Helpers.Redact.redactValue
+  status: translated
+  notes: 'string keys only; partial theorems (properties, not a specification of the function): redact_list,
+    redact_map_keys, redactValue_keys_listed, redactValue_unlisted_scalar, redactValue_fns_listed, redact_idem
+    (set of keys)'
+  hash: e40d11dbcbfccdd6
+- python: helpers/ratelimit.py::KeyedRateLimit.async_has_timer
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.hasTimer
+  status: translated
+  notes: "timer map modelled as a partial map of delays; theorems in RateLimitSpec (hasTimer_cancelTimer, hasTimer_remove, triggered_hasTimer)"
+  hash: 19de33646e4aead7
+  deps: 73ca1e149c7e48ba
+- python: helpers/ratelimit.py::KeyedRateLimit.async_triggered
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.triggered
+  - HALean.Helpers2.KeyedRateLimit.cancelTimer
+  status: translated
+  notes: "`now or time.time()`: time.time() passed in as `clock`, 0.0 and None both take it; theorems triggered_hasTimer, triggered_other, triggered_stamp_now, triggered_stamp_zero, triggered_stamp_none (partial: properties, not a full specification)"
+  hash: d8616d8065388089
+  deps: 73ca1e149c7e48ba
+- python: helpers/ratelimit.py::KeyedRateLimit.async_cancel_timer
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.cancelTimer
+  status: translated
+  notes: "TimerHandle.cancel() is an effect and is not modelled; cancelling = removing the entry; theorems hasTimer_cancelTimer, cancelTimer_idem, cancelTimer_lastTriggered"
+  hash: 2d167a1af5a39ebb
+  deps: 73ca1e149c7e48ba
+- python: helpers/ratelimit.py::KeyedRateLimit.async_remove
+  lean:
+  - HALean.Helpers2.KeyedRateLimit.remove
+  status: translated
+  notes: "timer cancellation is an effect and is not modelled; theorems hasTimer_remove, remove_lastTriggered. async_schedule_action is already mapped above (Automation.onTemplateTrigger); its pure scheduling decision is also HALean.Helpers2.KeyedRateLimit.scheduleAction with theorems scheduleAction_* in Helpers2/RateLimitSpec.lean (call_later, the action and the debug log are omitted)"
+  hash: 4f3c06fd9aff9cea
+  deps: 73ca1e149c7e48ba
+- python: helpers/temperature.py::display_temp
+  lean:
+  - HALean.Helpers2.displayTemp
+  - HALean.Helpers2.convertTemperature
+  - HALean.Helpers2.pyRoundToInt
+  status: translated
+  notes: "round(x) is an int and round(x, 1) / round(2x)/2.0 a float (Display keeps both); IEEE arithmetic identical to CPython; the isinstance(Number)/TypeError branch is unreachable for a Float argument; TemperatureConverter (util/unit_conversion.py) is not in the tracked upstream checkout, so its formulas are not drift-checked; round-trip bounds are not provable on Float; partial theorems in TemperatureSpec"
+  hash: f2c3ca1b1ae42fdc
+  deps: daede307c93d6380
+- python: helpers/location.py::has_location
+  lean:
+  - HALean.Helpers2.hasLocation
+  - HALean.Helpers2.getStateCoordinates
+  status: translated
+  notes: "on the Core State model; isinstance(state, State) always true; get_state_coordinates is also mapped (Automation.hasLocation, EntityState model); theorem hasLocation_iff (LocationSpec)"
+  hash: 1a9029e0ea72b404
+- python: helpers/location.py::closest
+  lean:
+  - HALean.Helpers2.closest
+  - HALean.Helpers2.pyMinBy
+  - HALean.Helpers2.closestKey
+  status: translated
+  notes: "min(key=...) keeps the first minimum; distance is the existing Vincenty translation (libm-dependent); theorems closest_eq_none, closest_mem, closest_minimal (assumes IEEE < is irreflexive and transitive, not provable for Float.lt), pyMinBy_minimal"
+  hash: 0e6b74167634934c
+  deps: bb43f35e40273f00
+- python: helpers/location.py::find_coordinates
+  lean:
+  - HALean.Helpers2.findCoordinates
+  - HALean.Helpers2.findCoordinatesAux
+  status: translated
+  notes: "recursion bounded by a fuel of states.length + 2 (sufficient by the recursion_history argument, not proved); logging omitted; theorems find_unknown, find_hasLocation, find_circular, find_stateText, find_nested"
+  hash: 744f661fcaffe2c3
+  deps: 2094d7afd084b1f2
+- python: helpers/location.py::resolve_zone
+  lean:
+  - HALean.Helpers2.resolveZone
+  status: translated
+  notes: "theorems resolveZone_none, resolveZone_some"
+  hash: 5aefad515a7b3c20
+- python: helpers/location.py::_get_location_from_attributes
+  lean:
+  - HALean.Helpers2.locationFromAttributes
+  status: translated
+  notes: "f-string of raw attribute values: str() of a float is repr (floatRepr), a missing attribute prints None"
+  hash: bca29c247f906c3c
+  deps: bb43f35e40273f00
+- python: helpers/icon.py::convert_shorthand_service_icon
+  lean:
+  - HALean.Helpers2.convertShorthandServiceIcon
+  status: proven
+  notes: "theorems convertShorthand_str and convertShorthand_of_not_str determine it"
+  hash: c59d2718de64b4e4
+- python: helpers/icon.py::_load_icons_file
+  lean:
+  - HALean.Helpers2.iconsFilePostLoad
+  status: translated
+  notes: "only the transformation after load_json_object (reading the file is I/O); Lean Json objects are key-ordered, Python dicts keep insertion order; theorems iconsFilePostLoad_noServices, iconsFilePostLoad_badServices"
+  hash: 46e689a7aeeb335e
+  deps: 7276d65015716c6d
+- python: helpers/icon.py::icon_for_battery_level
+  lean:
+  - HALean.Helpers2.iconForBatteryLevel
+  status: translated
+  notes: "lru_cache omitted; int/int true division and round-half-even as CPython; the interior rounding branches are not provable on Float, checked by #guard sweeps over levels -1000..1000; branch theorems iconForBatteryLevel_*"
+  hash: aff8d0ec8909c075
+- python: helpers/icon.py::icon_for_signal_level
+  lean:
+  - HALean.Helpers2.iconForSignalLevel
+  status: proven
+  notes: "theorem iconForSignalLevel_eq determines it"
+  hash: 1ddb2181e31dc3ba
+- python: helpers/entity_registry.py::RegistryEntry.disabled
+  lean:
+  - HALean.EntityRegistry.Entry.disabled
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 09418a6443692caf
+- python: helpers/entity_registry.py::RegistryEntry.hidden
+  lean:
+  - HALean.EntityRegistry.Entry.hidden
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: ef2712033eadb27b
+- python: helpers/entity_registry.py::_entity_next_name_part
+  lean:
+  - HALean.EntityRegistry.Entry.entityNextNamePart
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 4a8a45e7199e651f
+  deps: 50639a68bf4c2c2a
+- python: helpers/entity_registry.py::RegistryEntry.next_name_part
+  lean:
+  - HALean.EntityRegistry.Entry.nextNamePart
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 79787996dbf9a5d6
+- python: helpers/entity_registry.py::EntityRegistryItems._index_entry
+  lean:
+  - HALean.EntityRegistry.Items.indexEntry
+  - HALean.EntityRegistry.Items.setItem_wf
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 25bfd6529b1bad47
+- python: helpers/entity_registry.py::EntityRegistryItems._unindex_entry
+  lean:
+  - HALean.EntityRegistry.Items.unindexEntry
+  - HALean.EntityRegistry.Items.delItem_wf
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 79425fd7a3195d37
+- python: helpers/entity_registry.py::EntityRegistry._entity_id_available
+  lean:
+  - HALean.EntityRegistry.Registry.entityIdAvailable
+  - HALean.EntityRegistry.entityIdAvailable_true
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 67c6539a5dad9598
+- python: helpers/entity_registry.py::EntityRegistry.async_generate_entity_id
+  lean:
+  - HALean.EntityRegistry.Registry.generateEntityIdFor
+  - HALean.EntityRegistry.getAvailableEntityId_valid
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 5c9482b53a6b79cb
+  deps: 7a3a220613a9f506
+- python: helpers/entity_registry.py::EntityRegistry.async_get_or_create
+  lean:
+  - HALean.EntityRegistry.Registry.getOrCreate
+  - HALean.EntityRegistry.Registry.createEntity
+  - HALean.EntityRegistry.createEntity_spec
+  - HALean.EntityRegistry.createEntity_keeps_wf
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 874eaeff8da5d35a
+  deps: 6ccf66c8c542a3e8
+- python: helpers/entity_registry.py::EntityRegistry.async_remove
+  lean:
+  - HALean.EntityRegistry.Registry.remove
+  - HALean.EntityRegistry.remove_unregisters
+  - HALean.EntityRegistry.remove_keeps_wf
+  - HALean.EntityRegistry.remove_records_deleted
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 901b08c32f0ad818
+  deps: b5dae9d37ac517c6
+- python: helpers/entity_registry.py::EntityRegistry._async_update_entity
+  lean:
+  - HALean.EntityRegistry.Registry.updateEntityCore
+  - HALean.EntityRegistry.updateEntityCore_missing
+  - HALean.EntityRegistry.updateEntityCore_new_unique_id_taken
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 7bac3886075cc161
+  deps: c5d38e469c16f2ea
+- python: helpers/entity_registry.py::EntityRegistry.async_update_entity
+  lean:
+  - HALean.EntityRegistry.Registry.updateEntity
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 5e5d0a46a8c0bf8a
+  deps: 94d36f4428307de0
+- python: helpers/entity_registry.py::EntityRegistry.async_update_entity_platform
+  lean:
+  - HALean.EntityRegistry.Registry.updateEntityPlatform
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 61236a0bb35ce3ed
+  deps: 94d36f4428307de0
+- python: helpers/entity_registry.py::EntityRegistry.async_update_entity_options
+  lean:
+  - HALean.EntityRegistry.Registry.updateEntityOptions
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 32fb96129f601d94
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::EntityRegistry.async_regenerate_entity_id
+  lean:
+  - HALean.EntityRegistry.Registry.regenerateEntityId
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 01de3487c7e69924
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::EntityRegistry.async_purge_expired_orphaned_entities
+  lean:
+  - HALean.EntityRegistry.Registry.purgeExpiredOrphanedEntities
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 00a426880dafed92
+  deps: d2491083eab9e3a2
+- python: helpers/entity_registry.py::EntityRegistry.async_get
+  lean:
+  - HALean.EntityRegistry.Registry.get?
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: bc00d3282c3b0421
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::EntityRegistry.async_is_registered
+  lean:
+  - HALean.EntityRegistry.Registry.isRegistered
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 005e21ce017a3928
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::EntityRegistry.async_get_entity_id
+  lean:
+  - HALean.EntityRegistry.Registry.getEntityId
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: edab4df47e472774
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::EntityRegistry.async_device_ids
+  lean:
+  - HALean.EntityRegistry.Registry.deviceIds
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: ff58d72c3ea68007
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::_validate_item
+  lean:
+  - HALean.EntityRegistry.Registry.validateItem
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 35e142ca91b1dc1c
+  deps: b8e38963d5d0c649
+- python: helpers/entity_registry.py::EntityRegistry._ignore_composite_device_id
+  lean:
+  - HALean.EntityRegistry.Registry.ignoreCompositeDeviceId
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 2560b6a943cadd35
+  deps: b8e38963d5d0c649
+- python: helpers/entity_registry.py::async_validate_entity_id
+  lean:
+  - HALean.EntityRegistry.Registry.validateEntityId
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: c3f063f0bf24f422
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::async_validate_entity_ids
+  lean:
+  - HALean.EntityRegistry.Registry.validateEntityIds
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 876937f08067f4df
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::async_resolve_entity_id
+  lean:
+  - HALean.EntityRegistry.Registry.resolveEntityId
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 08c152cd91010218
+  deps: 73ca1e149c7e48ba
+- python: helpers/entity_registry.py::async_get_effective_area_id
+  lean:
+  - HALean.EntityRegistry.Registry.effectiveAreaId
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 58c7b5538c1269ca
+  deps: 4da6ade4b3efdf97
+- python: helpers/entity_registry.py::async_config_entry_disabled_by_changed
+  lean:
+  - HALean.EntityRegistry.Registry.configEntryDisabledByChanged
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 46b093d168cdb8cc
+  deps: 652d8f03e7d5f208
+- python: helpers/entity_registry.py::async_get_unprefixed_name
+  lean:
+  - HALean.EntityRegistry.getUnprefixedName
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 2c239e17ed685a36
+  deps: 6007b4fb23ab9c18
+- python: helpers/entity_registry.py::async_get_full_entity_name
+  lean:
+  - HALean.EntityRegistry.getFullEntityNameOf
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 3fafe01044da3157
+  deps: 59c6dfc1ff2fcfae
+- python: helpers/entity_registry.py::_async_get_full_entity_name
+  lean:
+  - HALean.EntityRegistry.getFullEntityName
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 42d6f01c3d5dfd85
+  deps: 60560b1c2a5eabe4
+- python: helpers/entity_registry.py::async_get_legacy_friendly_name
+  lean:
+  - HALean.EntityRegistry.getLegacyFriendlyName
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 38a13a7ee5b4b81b
+  deps: a16afcc1a0223b13
+- python: helpers/entity_registry.py::async_get_entity_aliases
+  lean:
+  - HALean.EntityRegistry.getEntityAliases
+  status: translated
+  notes: 'Omitted: storage/migrations, async plumbing, events, timestamps, compat_aliases, device-registry
+    coupling (replaced by the Env oracle), isinstance checks; casefold/lower are ASCII-only; Python mutates
+    the registry before some raises, Lean returns just the error.'
+  hash: 880fa39c9e1fa847
+  deps: f509bf3297bc32ed
