@@ -81,7 +81,9 @@ def index (s : AreaItems) (key : String) (e : AreaEntry) : AreaItems :=
   { s with floorsIndex := floors, labelsIndex := labels, aliasesIndex := aliases }
 
 /-- `AreaRegistryItems._unindex_entry`: the base class first, then aliases,
-labels and the floor of the old entry. The floor is dropped only if
+labels and the floor of the old entry (upstream guards the alias and label
+loops with `if aliases := entry.aliases:` / `if labels := entry.labels:`; an
+empty set loops zero times, so the guards change nothing and are left out). The floor is dropped only if
 `floor_id` is truthy (`if floor_id := entry.floor_id`), so a floor id of `""`,
 which `_index_entry` indexes (it tests `is not None`), is never unindexed. -/
 def unindex (s : AreaItems) (key : String) (repl : Option AreaEntry) :
@@ -89,14 +91,10 @@ def unindex (s : AreaItems) (key : String) (repl : Option AreaEntry) :
   let nn ← s.toNNItems.unindexBase key repl
   let s := { s with toNNItems := nn }
   let some entry := s.data.get? key | throw (.keyError key)
-  let aliases ←
-    if entry.aliases.isEmpty then pure s.aliasesIndex
-    else (List.foldlM (fun idx a => unindexEntryValue key a idx) s.aliasesIndex
-      (dedup (entry.aliases.map normalizeName)))
-  let labels ←
-    if entry.labels.isEmpty then pure s.labelsIndex
-    else (List.foldlM (fun idx l => unindexEntryValue key l idx) s.labelsIndex
-      (dedup entry.labels))
+  let aliases ← List.foldlM (fun idx a => unindexEntryValue key a idx) s.aliasesIndex
+    (dedup (entry.aliases.map normalizeName))
+  let labels ← List.foldlM (fun idx l => unindexEntryValue key l idx) s.labelsIndex
+    (dedup entry.labels)
   let floors ←
     match entry.floorId with
     | some f => if f != "" then unindexEntryValue key f s.floorsIndex else pure s.floorsIndex
