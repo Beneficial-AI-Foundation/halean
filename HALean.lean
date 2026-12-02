@@ -70,3 +70,17 @@ import HALean.Template.RenderSpec3
 import HALean.Template.SyntaxSpec2
 import HALean.Template.TimeSpec
 import HALean.Template.ValueSpec
+import HALean.Registry.NameRegistry
+import HALean.Registry.NameRegistryProofs
+import HALean.Registry.IndexProofs
+import HALean.Registry.LabelRegistry
+import HALean.Registry.FloorRegistry
+import HALean.Registry.AreaRegistry
+import HALean.Registry.CategoryRegistry
+import HALean.Registry.NameRegistrySpec
+import HALean.Registry.LabelRegistrySpec
+import HALean.Registry.FloorRegistrySpec
+import HALean.Registry.FloorRegistrySpec2
+import HALean.Registry.AreaRegistrySpec
+import HALean.Registry.AreaRegistrySpec2
+import HALean.Registry.CategoryRegistrySpec

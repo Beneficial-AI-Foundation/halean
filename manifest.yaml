@@ -2945,3 +2945,382 @@ entries:
   notes: 'force_update: every write fires state_changed'
   hash: d9b49544828f26d0
   deps: 822e93079fe593e1
+- python: helpers/normalized_name_base_registry.py::normalize_name
+  lean:
+  - HALean.Registry.normalizeName
+  - HALean.Registry.removeSpaces
+  - HALean.Registry.casefold
+  status: translated
+  notes: 'casefold is ASCII-only (Char.toLower); Python casefolds full Unicode (ss for the sharp s). Theorems:
+    normalizeName_idem, normalizeName_no_space (NameRegistryProofs)'
+  hash: 2aa25e4422e7c4a9
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryEntry.__post_init__
+  lean:
+  - HALean.Registry.NNBase.normalizedName
+  - HALean.Registry.NNEntry.normalizedName
+  status: translated
+  notes: normalized_name is computed on demand instead of stored in the entry
+  hash: 5baff5ddb4104801
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems._unindex_entry
+  lean:
+  - HALean.Registry.NNItems.unindexBase
+  status: translated
+  notes: name-index part only; the ValueError check against the replacement entry is kept. Theorems unindexBase_name_in_use,
+    unindexBase_some_eq (NameRegistryProofs)
+  hash: 39eae31a87ba00ca
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems._index_entry
+  lean:
+  - HALean.Registry.NNItems.indexBase
+  status: translated
+  notes: name index only
+  hash: f7b43fd92ca0c054
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems.get_by_name
+  lean:
+  - HALean.Registry.NNItems.getByName
+  status: translated
+  notes: name normalized as in the index
+  hash: a9746846f751a8bf
+- python: helpers/normalized_name_base_registry.py::NormalizedNameBaseRegistryItems.generate_id_from_name
+  lean:
+  - HALean.Registry.generateIdFromName
+  - HALean.Registry.genLoop
+  status: translated
+  notes: bounded retry loop (fuel) instead of an unbounded while; slugify is ASCII-only (slugify?), non-ASCII
+    input gives RegError.unsupported; fuel sufficiency is not proven
+  hash: 8279ed396fb15b18
+- python: helpers/registry.py::BaseRegistryItems.__setitem__
+  lean:
+  - HALean.Registry.ItemOps.setItem
+  - HALean.Registry.NNItems.setItem
+  status: translated
+  notes: 'generic over the per-container index hooks; index consistency preserved on new key and on replacement
+    (NameRegistryProofs: setItem_new_key, setItem_existing, setItem_name_in_use)'
+  hash: c93b7f0f3c7d2275
+- python: helpers/registry.py::BaseRegistryItems.__delitem__
+  lean:
+  - HALean.Registry.ItemOps.delItem
+  - HALean.Registry.NNItems.delItem
+  status: translated
+  notes: unindex then delete; theorems delItem_missing, delItem_existing, delItem_eq (NameRegistryProofs)
+  hash: 6ed27ae762baa12e
+- python: helpers/registry.py::BaseRegistryItems._unindex_entry_value
+  lean:
+  - HALean.Registry.unindexEntryValue
+  - HALean.Registry.indexEntryValue
+  status: translated
+  notes: defaultdict(dict) index as PyDict (PyDict Bool); KeyError when the value or the key is absent;
+    indexEntryValue models the `index[value][key] = True` of the _index_entry methods
+  hash: 466b6161cbf85788
+- python: helpers/label_registry.py::LabelRegistry.async_get_label
+  lean:
+  - HALean.Registry.LabelRegistry.getLabel
+  status: translated
+  hash: 68ba8fcf3d79acd4
+  deps: 73ca1e149c7e48ba
+- python: helpers/label_registry.py::LabelRegistry.async_get_label_by_name
+  lean:
+  - HALean.Registry.LabelRegistry.getLabelByName
+  status: translated
+  hash: c451b75122c65017
+  deps: 73ca1e149c7e48ba
+- python: helpers/label_registry.py::LabelRegistry.async_list_labels
+  lean:
+  - HALean.Registry.LabelRegistry.listLabels
+  status: translated
+  hash: a21ae2237357cd71
+  deps: 73ca1e149c7e48ba
+- python: helpers/label_registry.py::LabelRegistry._generate_id
+  lean:
+  - HALean.Registry.LabelRegistry.generateId
+  status: translated
+  notes: see generate_id_from_name
+  hash: 8b23a0b630d1ddfa
+- python: helpers/label_registry.py::LabelRegistry.async_create
+  lean:
+  - HALean.Registry.LabelRegistry.create
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled. Theorems in LabelRegistrySpec
+  hash: e9fb35583813cefa
+  deps: 93c3ed3f7a917578
+- python: helpers/label_registry.py::LabelRegistry.async_delete
+  lean:
+  - HALean.Registry.LabelRegistry.delete
+  status: translated
+  notes: KeyError on a missing id; event and entity-registry/area clean-up not modelled. Theorems in LabelRegistrySpec
+  hash: fa543c089108de10
+  deps: 93c3ed3f7a917578
+- python: helpers/label_registry.py::LabelRegistry.async_update
+  lean:
+  - HALean.Registry.LabelRegistry.update
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; UNDEFINED is Upd. Theorems in LabelRegistrySpec
+  hash: 42394c5f84f7e396
+  deps: fa208621f808604e
+- python: helpers/label_registry.py::async_get_missing_label_ids
+  lean:
+  - HALean.Registry.LabelRegistry.missingLabelIds
+  status: translated
+  notes: registry passed explicitly instead of hass.data
+  hash: 2341a6d61fe54ac9
+  deps: a5fe73e8305acd37
+- python: helpers/floor_registry.py::FloorRegistryItems._index_entry
+  lean:
+  - HALean.Registry.FloorItems.index
+  status: translated
+  notes: name index and aliases index
+  hash: 1b5563b844982059
+- python: helpers/floor_registry.py::FloorRegistryItems._unindex_entry
+  lean:
+  - HALean.Registry.FloorItems.unindex
+  status: translated
+  notes: name index and aliases index
+  hash: 80083a725681c8ac
+- python: helpers/floor_registry.py::FloorRegistryItems.get_floors_for_alias
+  lean:
+  - HALean.Registry.FloorItems.getFloorsForAlias
+  status: translated
+  notes: KeyError if the alias index lists an id with no data (cannot happen while FloorItems.Inv holds)
+  hash: 47a10b6783a1369c
+- python: helpers/floor_registry.py::FloorRegistry.async_get_floor
+  lean:
+  - HALean.Registry.FloorRegistry.getFloor
+  status: translated
+  hash: 813a033aa4bc3f57
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry.async_get_floor_by_name
+  lean:
+  - HALean.Registry.FloorRegistry.getFloorByName
+  status: translated
+  hash: aa53969713744a63
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry.async_get_floors_by_alias
+  lean:
+  - HALean.Registry.FloorRegistry.getFloorsByAlias
+  status: translated
+  hash: 47360f12d85c62e7
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry.async_list_floors
+  lean:
+  - HALean.Registry.FloorRegistry.listFloors
+  status: translated
+  hash: 5aebbdc3676ec56d
+  deps: 73ca1e149c7e48ba
+- python: helpers/floor_registry.py::FloorRegistry._generate_id
+  lean:
+  - HALean.Registry.FloorRegistry.generateId
+  status: translated
+  notes: see generate_id_from_name
+  hash: 742bb3abf6bd1b39
+- python: helpers/floor_registry.py::FloorRegistry.async_create
+  lean:
+  - HALean.Registry.FloorRegistry.create
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled. Theorems in FloorRegistrySpec/FloorRegistrySpec2
+  hash: 6cc3addbbbfd6898
+  deps: 584be6f1367b786d
+- python: helpers/floor_registry.py::FloorRegistry.async_delete
+  lean:
+  - HALean.Registry.FloorRegistry.delete
+  status: translated
+  notes: KeyError on a missing id; event and area clean-up not modelled. Theorems in FloorRegistrySpec2
+  hash: b549dbfe245df8b5
+  deps: 584be6f1367b786d
+- python: helpers/floor_registry.py::FloorRegistry.async_update
+  lean:
+  - HALean.Registry.FloorRegistry.update
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; UNDEFINED is Upd. Theorems in FloorRegistrySpec2
+  hash: d5e6de079def9b01
+  deps: bc9915ee7e760491
+- python: helpers/floor_registry.py::FloorRegistry.async_reorder
+  lean:
+  - HALean.Registry.FloorRegistry.reorder
+  status: translated
+  notes: ids compared as a set, as upstream, although the message says "exactly once"; event not modelled.
+    Theorems in FloorRegistrySpec2
+  hash: 00ab9af4859119bb
+  deps: 584be6f1367b786d
+- python: helpers/area_registry.py::AreaRegistryItems._index_entry
+  lean:
+  - HALean.Registry.AreaItems.index
+  status: translated
+  notes: name, aliases, labels and floor indices
+  hash: 35433c2f913a183a
+- python: helpers/area_registry.py::AreaRegistryItems._unindex_entry
+  lean:
+  - HALean.Registry.AreaItems.unindex
+  status: translated
+  notes: the floor guard (`if entry.floor_id`) is kept, which leaves a floor id of "" indexed after deletion
+    (upstream quirk, theorem floor_empty_string_stale_index); the alias and label guards are dropped because
+    empty sets give no iterations
+  hash: 050673269b1a5f57
+- python: helpers/area_registry.py::AreaRegistryItems.get_areas_for_label
+  lean:
+  - HALean.Registry.AreaItems.getAreasForLabel
+  - HALean.Registry.AreaItems.entriesOf
+  status: translated
+  hash: 6521d36046d113ba
+- python: helpers/area_registry.py::AreaRegistryItems.get_areas_for_floor
+  lean:
+  - HALean.Registry.AreaItems.getAreasForFloor
+  - HALean.Registry.AreaItems.entriesOf
+  status: translated
+  hash: 8a6660e6636b5176
+- python: helpers/area_registry.py::AreaRegistryItems.get_areas_for_alias
+  lean:
+  - HALean.Registry.AreaItems.getAreasForAlias
+  - HALean.Registry.AreaItems.entriesOf
+  status: translated
+  hash: 567e77f8ee98d8fe
+- python: helpers/area_registry.py::AreaRegistry.async_get_area
+  lean:
+  - HALean.Registry.AreaRegistry.getArea
+  status: translated
+  hash: c7a4fd040abc53bb
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_get_area_by_name
+  lean:
+  - HALean.Registry.AreaRegistry.getAreaByName
+  status: translated
+  hash: f1e556ec9e136451
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_get_areas_by_alias
+  lean:
+  - HALean.Registry.AreaRegistry.getAreasByAlias
+  status: translated
+  hash: 6fd74a18b4f72c38
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_list_areas
+  lean:
+  - HALean.Registry.AreaRegistry.listAreas
+  status: translated
+  hash: a3aba434f019bbbf
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry._generate_id
+  lean:
+  - HALean.Registry.AreaRegistry.generateId
+  status: translated
+  notes: see generate_id_from_name
+  hash: 72c651324531e69b
+- python: helpers/area_registry.py::AreaRegistry.async_create
+  lean:
+  - HALean.Registry.AreaRegistry.create
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; humidity and temperature entities are validated against a States function. Theorems
+    in AreaRegistrySpec2
+  hash: b8dd76c8771525e9
+  deps: bc8fafb15e4c97b4
+- python: helpers/area_registry.py::AreaRegistry.async_get_or_create
+  lean:
+  - HALean.Registry.AreaRegistry.getOrCreate
+  status: translated
+  notes: see async_create
+  hash: a263a2370e2b629c
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::AreaRegistry.async_delete
+  lean:
+  - HALean.Registry.AreaRegistry.delete
+  status: translated
+  notes: KeyError on a missing id; the device and entity-registry clean-up (which upstream runs first)
+    and the event are not modelled. Theorems in AreaRegistrySpec2
+  hash: 1c202dd803a3d522
+  deps: 4f0549f3d14f34d9
+- python: helpers/area_registry.py::AreaRegistry.async_update
+  lean:
+  - HALean.Registry.AreaRegistry.update
+  status: translated
+  notes: the clock and the generated id are parameters; storage, events and entity-registry coupling are
+    not modelled; UNDEFINED is Upd. Theorems in AreaRegistrySpec2
+  hash: a27db73285588617
+  deps: 7104ec748fd5edec
+- python: helpers/area_registry.py::AreaRegistry._async_update
+  lean:
+  - HALean.Registry.AreaRegistry.update
+  - HALean.Registry.AreaRegistry.validateUpdate
+  status: translated
+  notes: validation order humidity then temperature; see async_update
+  hash: 2c41be2ed36bff70
+  deps: 0cb7bf651ba02171
+- python: helpers/area_registry.py::AreaRegistry.async_reorder
+  lean:
+  - HALean.Registry.AreaRegistry.reorder
+  status: translated
+  notes: ids compared as a set, as upstream; event not modelled
+  hash: 2ee1227f5b1a0da6
+  deps: bc8fafb15e4c97b4
+- python: helpers/area_registry.py::async_entries_for_floor
+  lean:
+  - HALean.Registry.AreaRegistry.entriesForFloor
+  status: translated
+  notes: registry passed explicitly instead of hass.data
+  hash: 97fc58fda8731581
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::async_entries_for_label
+  lean:
+  - HALean.Registry.AreaRegistry.entriesForLabel
+  status: translated
+  notes: registry passed explicitly instead of hass.data
+  hash: 7999943fc00cf4cc
+  deps: 73ca1e149c7e48ba
+- python: helpers/area_registry.py::_validate_temperature_entity
+  lean:
+  - HALean.Registry.validateTemperatureEntity
+  - HALean.Registry.validateSensorEntity
+  status: translated
+  notes: entity registry and state machine as a States function
+  hash: ab105f8dd99b1178
+  deps: fed7a48b03b7195e
+- python: helpers/area_registry.py::_validate_humidity_entity
+  lean:
+  - HALean.Registry.validateHumidityEntity
+  - HALean.Registry.validateSensorEntity
+  status: translated
+  notes: entity registry and state machine as a States function
+  hash: 622e34fda1cf6b5a
+  deps: fed7a48b03b7195e
+- python: helpers/category_registry.py::CategoryRegistry.async_get_category
+  lean:
+  - HALean.Registry.CategoryRegistry.getCategory
+  status: translated
+  hash: f4e9bfff407e8a83
+  deps: 73ca1e149c7e48ba
+- python: helpers/category_registry.py::CategoryRegistry.async_list_categories
+  lean:
+  - HALean.Registry.CategoryRegistry.listCategories
+  status: translated
+  hash: 4cbd0bca0d686b72
+  deps: 73ca1e149c7e48ba
+- python: helpers/category_registry.py::CategoryRegistry.async_create
+  lean:
+  - HALean.Registry.CategoryRegistry.create
+  status: translated
+  notes: the ULID id and the clock are parameters; store and event not modelled. Theorems in CategoryRegistrySpec
+  hash: 6bd6f67a0c425c84
+  deps: a89095efd6c03163
+- python: helpers/category_registry.py::CategoryRegistry.async_delete
+  lean:
+  - HALean.Registry.CategoryRegistry.delete
+  status: translated
+  notes: KeyError of the scope or id; an emptied scope stays. Theorems in CategoryRegistrySpec
+  hash: bca34f8bea98e8d8
+  deps: a89095efd6c03163
+- python: helpers/category_registry.py::CategoryRegistry.async_update
+  lean:
+  - HALean.Registry.CategoryRegistry.update
+  status: translated
+  notes: the clock is a parameter; store and event not modelled. Theorems in CategoryRegistrySpec
+  hash: e2f7e20c6a9f9a9b
+  deps: d0de01fbd2ce10e9
+- python: helpers/category_registry.py::CategoryRegistry._async_ensure_name_is_available
+  lean:
+  - HALean.Registry.CategoryRegistry.ensureNameIsAvailable
+  status: translated
+  notes: names compared with casefold only (spaces count), unlike normalize_name; ASCII casefold. Theorems
+    ensureNameIsAvailable_iff, ensureNameIsAvailable_error
+  hash: d279d34701045b8f
+  deps: 73ca1e149c7e48ba
