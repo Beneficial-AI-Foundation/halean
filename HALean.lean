@@ -70,3 +70,11 @@ import HALean.Template.RenderSpec3
 import HALean.Template.SyntaxSpec2
 import HALean.Template.TimeSpec
 import HALean.Template.ValueSpec
+import HALean.EntityRegistry.Entry
+import HALean.EntityRegistry.Items
+import HALean.EntityRegistry.Names
+import HALean.EntityRegistry.Registry
+import HALean.EntityRegistry.ItemsSpec
+import HALean.EntityRegistry.RegistrySpec
+import HALean.EntityRegistry.IdSpec
+import HALean.EntityRegistry.RegistrySpec2

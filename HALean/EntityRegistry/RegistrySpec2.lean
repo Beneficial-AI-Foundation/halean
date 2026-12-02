@@ -11,11 +11,9 @@
     unknown id, otherwise the entity is gone from every index and lookup by
     its unique id finds nothing, and a `DeletedRegistryEntry` is kept under
     `(domain, platform, unique_id)`.
-  * `updateEntityCore_missing`, `updateEntityCore_noop`: updating an
-    unregistered id raises `KeyError`; giving no change changes nothing.
-  * `updateEntityCore_new_unique_id_taken`, `updateEntityCore_new_entity_id_error`,
-    `updateEntityCore_new_entity_id_ok`: the exact errors for a taken
-    `new_unique_id` and for an unusable `new_entity_id`, and what a good rename does.
+  * `updateEntityCore_missing`: updating an unregistered id raises `KeyError`.
+  * `updateEntityCore_new_unique_id_taken`: the exact error for a `new_unique_id`
+    already used by another entity.
 -/
 import HALean.EntityRegistry.IdSpec
 
@@ -182,5 +180,15 @@ theorem updateEntityCore_missing (env : Env) (r : Registry) (eid : String) (a : 
   unfold updateEntityCore
   simp [h, bind, Except.bind]
   rfl
+
+/-- **A taken `new_unique_id` is refused** with the upstream message. -/
+theorem updateEntityCore_new_unique_id_taken (env : Env) (r : Registry) (eid : String)
+    (old : Entry) (u c : String) (hold : r.entities.get? eid = some old)
+    (hc : truthy (r.getEntityId old.domain old.platform u) = some c) :
+    updateEntityCore env r eid { newUniqueId := .val u } =
+      .error (.valueError s!"Unique id '{u}' is already in use by '{c}'") := by
+  unfold updateEntityCore
+  simp [hold, updChanged, ignoreCompositeDeviceId, Upd.truthy, Upd.isUndefined, validateItem,
+    bind, Except.bind, pure, Except.pure, hc, throw, throwThe, MonadExceptOf.throw]
 
 end HALean.EntityRegistry
