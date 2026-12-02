@@ -84,3 +84,11 @@ import HALean.Registry.FloorRegistrySpec2
 import HALean.Registry.AreaRegistrySpec
 import HALean.Registry.AreaRegistrySpec2
 import HALean.Registry.CategoryRegistrySpec
+import HALean.Helpers.Fnmatch
+import HALean.Helpers.FnmatchSpec
+import HALean.Helpers.EntityFilter
+import HALean.Helpers.EntityFilterSpec
+import HALean.Helpers.EntityValues
+import HALean.Helpers.EntityValuesSpec
+import HALean.Helpers.Redact
+import HALean.Helpers.RedactSpec
