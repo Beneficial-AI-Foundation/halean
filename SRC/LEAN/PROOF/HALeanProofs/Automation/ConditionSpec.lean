@@ -8,6 +8,7 @@
   `numeric_state` conditions, and of the `time` condition on fixed bounds.
 -/
 import CODE.HALean.Automation.Condition
+import SPEC.HALeanSpec.Definitions.Conditions
 open Lean
 
 set_option linter.unusedSimpArgs false
@@ -741,11 +742,6 @@ theorem evalOr_ne_none (env : CondEnv) (cs : List Condition) (errs : List String
   induction cs generalizing errs with
   | nil => simp only [evalOr]; split <;> simp
   | cons c cs ih => simp only [evalOr]; split <;> simp [ih]
-
-/-- Negating a checker's outcome: booleans flip, errors stay. -/
-def CondResult.negate : CondResult → CondResult
-  | .ok (some b) => .ok (some (!b))
-  | r => r
 
 /-- `not` is the negation of `or` over the same conditions, including which
 errors are reported. -/

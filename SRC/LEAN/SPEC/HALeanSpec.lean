@@ -5,6 +5,7 @@
   into Security, Privacy, Stability and Correctness; SECONDARY specs, used by the proofs
   of others, are in SECONDARY_SPECS. Their proofs are in `PROOF.HALeanProofs.Specs`.
 -/
+import SPEC.HALeanSpec.Definitions.Conditions
 import SPEC.HALeanSpec.Definitions.Engine
 import SPEC.HALeanSpec.Definitions.EntityIds
 import SPEC.HALeanSpec.Definitions.EventBus

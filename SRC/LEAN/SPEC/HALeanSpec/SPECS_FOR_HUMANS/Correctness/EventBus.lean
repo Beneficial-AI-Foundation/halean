@@ -6,6 +6,7 @@
   Each spec is stated in the namespace of the code it is about, so names read as in the code.
 -/
 import CODE.HALean
+import SPEC.HALeanSpec.Definitions.Conditions
 import SPEC.HALeanSpec.Definitions.Engine
 import SPEC.HALeanSpec.Definitions.EntityIds
 import SPEC.HALeanSpec.Definitions.EventBus
