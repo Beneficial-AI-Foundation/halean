@@ -29,3 +29,14 @@ steps = [
 src_dir = "SRC/LEAN"
 modules = ["CODE.HALean", "SPEC.HALeanSpec", "PROOF.HALeanProofs"]
 exe_root = "CODE.Exe.Automation"
+
+# NOT USED BY THE BUILD. HALean has no third-party sources, but VeriLib's Linux builder
+# (veriapps_build.py 0.1) mounts /deps from a folder it creates only for declared sources, so a
+# recipe without any [[source]] fails before the build starts ("bind source path does not exist:
+# .../run-1/deps"). This already-pinned file is declared only so that /deps exists. Remove it
+# once the builder handles recipes without sources.
+[[source]]
+name = "zlib"
+version = "1.4"
+file = "zlib-1.4.tar.gz"
+sha256 = "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
