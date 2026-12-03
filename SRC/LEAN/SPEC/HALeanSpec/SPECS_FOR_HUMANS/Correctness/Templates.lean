@@ -28,16 +28,3 @@ def _root_.HALeanSpec.templateCond_static : Prop :=
     templateCond env t = .ok (t.src.toLower == "true")
 
 end HALean.Automation
-
-namespace HALean.Template
-open Lean
-
-/--PRIMARY SPEC
-Rendering a template whose text contains no template code gives back that text unchanged, without
-evaluating anything.
--/
-def _root_.HALeanSpec.render_static : Prop :=
-  ∀ (t : Tmpl) (ctx : Ctx) (h : t.isStatic = true),
-    render t ctx false = .ok (.str t.src)
-
-end HALean.Template

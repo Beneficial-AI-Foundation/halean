@@ -18,19 +18,6 @@ import SPEC.HALeanSpec.Definitions.Text
 namespace HALean.Template
 
 /--PRIMARY SPEC
-Reading a whole number from plain (ASCII) text gives the same result as Python's `int()`: optional
-spaces, an optional + or - sign, digits possibly separated by single underscores, optional spaces;
-anything else is refused.
--/
-def _root_.HALeanSpec.parseIntChars_iff : Prop :=
-  ∀ (cs : List Char) (n : Int),
-    parseIntChars cs = some n ↔ PyIntSpec cs n
-
-end HALean.Template
-
-namespace HALean.Template
-
-/--PRIMARY SPEC
 Reading a time of day such as `07:30` or `07:30:15` (plain ASCII text) gives the same result as
 Home Assistant's `parse_time`: the text is split at colons, the first two or three parts are read
 as whole numbers as Python does, hours must be 0-23 and minutes and seconds 0-59; the result is
@@ -78,18 +65,5 @@ accepts.
 def _root_.HALeanSpec.slugify_fixed_iff : Prop :=
   ∀ (s : String) (hs : slugify? s ≠ none),
     slugify? s = some s ↔ s = "" ∨ ValidSlug s.toList
-
-end HALean.Automation
-
-namespace HALean.Automation
-open HALean.Template
-
-/--PRIMARY SPEC
-Every non-empty result of the slug conversion is a valid slug: lower-case letters a-z, digits and
-underscores, not starting or ending with an underscore and with no double underscore.
--/
-def _root_.HALeanSpec.slugifyChars_valid : Prop :=
-  ∀ (t : List Char) (hne : slugifyChars t ≠ []),
-    ValidSlug (slugifyChars t)
 
 end HALean.Automation

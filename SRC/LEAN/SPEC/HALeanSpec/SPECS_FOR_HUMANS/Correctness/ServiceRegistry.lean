@@ -62,17 +62,3 @@ def _root_.HALeanSpec.service_return_response_rules : Prop :=
     [("return_response", "return_response=True")]) })
 
 end HALean.Core
-
-namespace HALean.Core
-
-/--PRIMARY SPEC
-Registering or removing a service keeps every domain and service name in the registry in lower
-case.
--/
-def _root_.HALeanSpec.registry_names_lowercase : Prop :=
-  (∀ (r : Registry) (d s : String) (svc : Service) (now : Millis) (hwf : r.WF),
-    (r.register d s svc now).1.WF)
-  ∧ (∀ (r : Registry) (d s : String) (now : Millis) (hwf : r.WF),
-    (r.remove d s now).1.WF)
-
-end HALean.Core

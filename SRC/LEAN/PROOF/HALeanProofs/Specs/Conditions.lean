@@ -7,8 +7,11 @@ import PROOF.HALeanProofs.All
 
 namespace HALeanProofs
 
-theorem condition_and_exact : HALeanSpec.condition_and_exact := by
-  delta HALeanSpec.condition_and_exact; exact ⟨HALean.Automation.evalAnd_true_iff, HALean.Automation.evalAnd_false_iff, HALean.Automation.evalAnd_ne_none⟩
+theorem condition_and_true_exact : HALeanSpec.condition_and_true_exact := by
+  delta HALeanSpec.condition_and_true_exact; exact HALean.Automation.evalAnd_true_iff
+
+theorem condition_and_false_exact : HALeanSpec.condition_and_false_exact := by
+  delta HALeanSpec.condition_and_false_exact; exact ⟨HALean.Automation.evalAnd_false_iff, HALean.Automation.evalAnd_ne_none⟩
 
 theorem condition_or_exact : HALeanSpec.condition_or_exact := by
   delta HALeanSpec.condition_or_exact; exact ⟨HALean.Automation.evalOr_true_iff, HALean.Automation.evalOr_false_iff, HALean.Automation.evalOr_ne_none⟩

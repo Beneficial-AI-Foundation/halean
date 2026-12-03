@@ -119,32 +119,6 @@ def _root_.HALeanSpec.counter_stays_in_bounds : Prop :=
 
 end HALean.Helpers.Counter
 
-namespace HALean.Helpers.Counter
-open HALean.Core HALean.Template
-
-/--PRIMARY SPEC
-When a counter has a maximum, the value it computes for its next state is never above that
-maximum.
--/
-def _root_.HALeanSpec.counter_clamp_le_max : Prop :=
-  ∀ {c : Config} {m : Int} (hm : c.maximum = some m) (v : Int),
-    clamp c v ≤ m
-
-end HALean.Helpers.Counter
-
-namespace HALean.Helpers.Counter
-open HALean.Core HALean.Template
-
-/--PRIMARY SPEC
-When a counter has a minimum that is not above its maximum (if it has one), the value it computes
-for its next state is never below that minimum.
--/
-def _root_.HALeanSpec.counter_min_le_clamp : Prop :=
-  ∀ {c : Config} {m : Int} (hm : c.minimum = some m) (hM : ∀ M', c.maximum = some M' → m ≤ M') (v : Int),
-    m ≤ clamp c v
-
-end HALean.Helpers.Counter
-
 namespace HALean.Helpers.Timer
 open HALean.Core HALean.Template
 

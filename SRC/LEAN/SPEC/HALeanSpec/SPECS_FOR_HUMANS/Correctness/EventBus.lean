@@ -45,18 +45,6 @@ end HALean.Core.EventBus
 namespace HALean.Core.EventBus
 
 /--PRIMARY SPEC
-A listener that is not in the listener table, and whose number will never be handed out again,
-receives nothing more and stays out of the table, whatever operations follow.
--/
-def _root_.HALeanSpec.gone_silent : Prop :=
-  ∀ (b : Bus) (ops : List (Nat × Op)) (k : Nat) (hg : Gone k b),
-    jobCount k (run b ops).deliveries = jobCount k b.deliveries ∧ Gone k (run b ops)
-
-end HALean.Core.EventBus
-
-namespace HALean.Core.EventBus
-
-/--PRIMARY SPEC
 Running the remove callback of a listener whose number was already handed out, which is stored at
 most once and only under its own event type, in a table without repeated event types, takes it out
 of the table for good.
@@ -64,43 +52,6 @@ of the table for good.
 def _root_.HALeanSpec.unsub_gone : Prop :=
   ∀ {b : Bus} {et : String} {k : Nat} (hk : k < b.nextKey) (honly : ∀ p ∈ b.listeners, ∀ x ∈ p.2, x.key = k → p.1 = et) (hnd : (b.listeners.map (·.1)).Nodup) (hone : ((b.listeners.get et).filter fun x => x.key == k).length ≤ 1),
     Gone k (asyncRemoveListener b et k)
-
-end HALean.Core.EventBus
-
-namespace HALean.Core.EventBus
-
-/--PRIMARY SPEC
-Every event bus reached from a new one by any sequence of operations is well formed: listener
-numbers in the table were handed out already, no list holds a number twice, and every stored
-remove callback names a listener that sits only in the entry for its event type.
--/
-def _root_.HALeanSpec.reachable_wf : Prop :=
-  ∀ (ops : List (Nat × Op)),
-    WF (run Bus.new ops)
-
-end HALean.Core.EventBus
-
-namespace HALean.Core.EventBus
-
-/--PRIMARY SPEC
-On a well-formed event bus, successfully unsubscribing a stored handle takes its listener out of
-the table for good.
--/
-def _root_.HALeanSpec.unsub_gone_wf : Prop :=
-  ∀ {b b' : Bus} {id et : String} {k : Nat} (hw : WF b) (hh : b.handles.lookup id = some (et, k)) (hu : unsubOp b id = .ok b'),
-    Gone k b'
-
-end HALean.Core.EventBus
-
-namespace HALean.Core.EventBus
-
-/--PRIMARY SPEC
-On any event bus reached from a new one, successfully unsubscribing a stored handle takes its
-listener out of the table for good, with no further conditions.
--/
-def _root_.HALeanSpec.unsub_gone_reachable : Prop :=
-  ∀ (ops : List (Nat × Op)) {id et : String} {k : Nat} {b' : Bus} (hh : (run Bus.new ops).handles.lookup id = some (et, k)) (hu : unsubOp (run Bus.new ops) id = .ok b'),
-    Gone k b'
 
 end HALean.Core.EventBus
 

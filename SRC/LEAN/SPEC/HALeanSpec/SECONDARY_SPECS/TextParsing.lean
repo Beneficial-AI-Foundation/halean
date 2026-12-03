@@ -1,0 +1,42 @@
+/-
+  Text parsing (secondary specs: used by the proofs of other specs)
+
+  Reading numbers, times, yes/no and slugs from text, exactly as Home Assistant and Python do.
+
+  Each spec is stated in the namespace of the code it is about, so names read as in the code.
+-/
+import CODE.HALean
+import SPEC.HALeanSpec.Definitions.Conditions
+import SPEC.HALeanSpec.Definitions.Engine
+import SPEC.HALeanSpec.Definitions.EntityIds
+import SPEC.HALeanSpec.Definitions.EventBus
+import SPEC.HALeanSpec.Definitions.Hass
+import SPEC.HALeanSpec.Definitions.Helpers
+import SPEC.HALeanSpec.Definitions.ServiceRegistry
+import SPEC.HALeanSpec.Definitions.Text
+
+namespace HALean.Template
+
+/--SECONDARY SPEC
+Reading a whole number from plain (ASCII) text gives the same result as Python's `int()`: optional
+spaces, an optional + or - sign, digits possibly separated by single underscores, optional spaces;
+anything else is refused.
+-/
+def _root_.HALeanSpec.parseIntChars_iff : Prop :=
+  ∀ (cs : List Char) (n : Int),
+    parseIntChars cs = some n ↔ PyIntSpec cs n
+
+end HALean.Template
+
+namespace HALean.Automation
+open HALean.Template
+
+/--SECONDARY SPEC
+Every non-empty result of the slug conversion is a valid slug: lower-case letters a-z, digits and
+underscores, not starting or ending with an underscore and with no double underscore.
+-/
+def _root_.HALeanSpec.slugifyChars_valid : Prop :=
+  ∀ (t : List Char) (hne : slugifyChars t ≠ []),
+    ValidSlug (slugifyChars t)
+
+end HALean.Automation
