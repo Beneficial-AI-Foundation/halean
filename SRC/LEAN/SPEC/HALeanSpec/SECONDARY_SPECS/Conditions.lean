@@ -29,3 +29,18 @@ def _root_.HALeanSpec.condition_and_true_exact : Prop :=
     errs = [] ∧ ∀ c ∈ cs, ∃ r, evalCond env c = .ok r ∧ r ≠ some false
 
 end HALean.Automation
+
+namespace HALean.Automation
+open Lean
+
+/--SECONDARY SPEC
+An `and` condition is false exactly when one of its conditions is false (even if another one
+failed), and it never comes out as "disabled".
+-/
+def _root_.HALeanSpec.condition_and_false_exact : Prop :=
+  (∀ (env : CondEnv) (cs : List Condition) (errs : List String),
+    evalAnd env cs errs = .ok (some false) ↔ ∃ c ∈ cs, evalCond env c = .ok (some false))
+  ∧ (∀ (env : CondEnv) (cs : List Condition) (errs : List String),
+    evalAnd env cs errs ≠ .ok none)
+
+end HALean.Automation

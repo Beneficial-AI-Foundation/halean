@@ -12,7 +12,6 @@ HALean computes what Home Assistant computes.
 
 ### Conditions (`Conditions.lean`)
 
-- `condition_and_false_exact`: An `and` condition is false exactly when one of its conditions is false (even if another one failed), and it never comes out as "disabled".
 - `condition_or_exact`: An `or` condition (given the errors collected so far) is true exactly when one of its conditions is true; it is false exactly when no error was collected and none of its conditions is true or fails; it never comes out as "disabled".
 - `condition_not_is_negated_or`: A `not` condition gives exactly the opposite of an `or` of the same conditions (an error stays an error).
 - `condition_edge_cases`: An empty `and` is true and an empty `or` is false. A disabled condition gives "no result" (Home Assistant's `None`), which `not` treats as false, so `not` of a disabled condition is true, while an `and` of only disabled conditions is true.
@@ -83,7 +82,7 @@ HALean computes what Home Assistant computes.
 - `blockTillDone_no_tasks`: When waiting for all work to finish (`async_block_till_done`) returns successfully, no task is left in Home Assistant's set of pending tasks.
 
 
-Helper specs used by the proofs above (SECONDARY, in `SECONDARY_SPECS/`): `condition_and_true_exact`, `render_static`, `counter_clamp_le_max`, `counter_min_le_clamp`, `parseIntChars_iff`, `slugifyChars_valid`, `registry_names_lowercase`, `gone_silent`, `reachable_wf`, `unsub_gone_wf`, `unsub_gone_reachable`, `hass_quiet_while_dispatching`, `runListener_deliveries`, `runJob_deliveries`, `dispatchLoop_deliveries`, `fireInternal_first`, `hass_keeps_ready_queue`.
+Helper specs used by the proofs above (SECONDARY, in `SECONDARY_SPECS/`): `condition_and_true_exact`, `condition_and_false_exact`, `render_static`, `counter_clamp_le_max`, `counter_min_le_clamp`, `parseIntChars_iff`, `slugifyChars_valid`, `registry_names_lowercase`, `gone_silent`, `reachable_wf`, `unsub_gone_wf`, `unsub_gone_reachable`, `hass_quiet_while_dispatching`, `runListener_deliveries`, `runJob_deliveries`, `dispatchLoop_deliveries`, `fireInternal_first`, `hass_keeps_ready_queue`.
 
 
 ## Not proved (open obligations)

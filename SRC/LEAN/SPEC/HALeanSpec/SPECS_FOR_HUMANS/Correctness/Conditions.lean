@@ -19,21 +19,6 @@ namespace HALean.Automation
 open Lean
 
 /--PRIMARY SPEC
-An `and` condition is false exactly when one of its conditions is false (even if another one
-failed), and it never comes out as "disabled".
--/
-def _root_.HALeanSpec.condition_and_false_exact : Prop :=
-  (∀ (env : CondEnv) (cs : List Condition) (errs : List String),
-    evalAnd env cs errs = .ok (some false) ↔ ∃ c ∈ cs, evalCond env c = .ok (some false))
-  ∧ (∀ (env : CondEnv) (cs : List Condition) (errs : List String),
-    evalAnd env cs errs ≠ .ok none)
-
-end HALean.Automation
-
-namespace HALean.Automation
-open Lean
-
-/--PRIMARY SPEC
 An `or` condition (given the errors collected so far) is true exactly when one of its conditions
 is true; it is false exactly when no error was collected and none of its conditions is true or
 fails; it never comes out as "disabled".
