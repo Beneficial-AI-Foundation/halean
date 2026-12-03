@@ -89,6 +89,20 @@ top-level `main`, so importing all of them into one environment (as tools
 that import the default targets do) cannot work (`SRC/LEAN/lakefile.toml`). Build them
 by name, as above.
 
+## Layout, specs and VeriLib releases
+
+* `SRC/LEAN/` is the Lake project, in three layers: `CODE/` (the implementation and the
+  executables' roots in `CODE/Exe/`), `SPEC/` (what is proved, as named `def <name> : Prop`
+  statements with plain-English descriptions) and `PROOF/` (all theorems; `PROOF/HALeanProofs/Specs/`
+  has one theorem per spec, a wrapper around the original theorem). The executables are built from
+  `CODE` only.
+* `specs.csv` lists the user-facing (PRIMARY) specs in plain English, sorted into Security, Privacy,
+  Stability and Correctness; each category folder in `SRC/LEAN/SPEC/HALeanSpec/SPECS_FOR_HUMANS/` has
+  a README with what is proved and what is not yet. `SRC/LEAN/SPEC/DEPENDENCIES.md` is the spec
+  dependency graph (`SRC/TOOLS/SpecGraph.lean`), which decides PRIMARY and SECONDARY.
+* `veriapps-build.toml` and `SRC/packaging/` let VeriLib build, check and sign the Linux release
+  offline (`AGENTS.md` has the conventions).
+
 ## Live test against Home Assistant in Docker
 
 `SRC/tests/live/docker_e2e.py` starts `ghcr.io/home-assistant/home-assistant:<tag>`, where
