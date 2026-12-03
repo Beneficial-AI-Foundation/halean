@@ -13,6 +13,15 @@ import SPEC.HALeanSpec.Definitions.Hass
 import SPEC.HALeanSpec.Definitions.Helpers
 import SPEC.HALeanSpec.Definitions.ServiceRegistry
 import SPEC.HALeanSpec.Definitions.Text
+import SPEC.HALeanSpec.SECONDARY_SPECS.Conditions
+import SPEC.HALeanSpec.SECONDARY_SPECS.EventBus
+import SPEC.HALeanSpec.SECONDARY_SPECS.EventDelivery
+import SPEC.HALeanSpec.SECONDARY_SPECS.Helpers
+import SPEC.HALeanSpec.SECONDARY_SPECS.RunLimits
+import SPEC.HALeanSpec.SECONDARY_SPECS.Scheduler
+import SPEC.HALeanSpec.SECONDARY_SPECS.ServiceRegistry
+import SPEC.HALeanSpec.SECONDARY_SPECS.Templates
+import SPEC.HALeanSpec.SECONDARY_SPECS.TextParsing
 import SPEC.HALeanSpec.SPECS_FOR_HUMANS.Correctness.Conditions
 import SPEC.HALeanSpec.SPECS_FOR_HUMANS.Correctness.EntityIds
 import SPEC.HALeanSpec.SPECS_FOR_HUMANS.Correctness.EventBus
