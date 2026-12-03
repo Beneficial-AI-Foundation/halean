@@ -1,5 +1,5 @@
 """Build real probatio schemas from the YAML schema specs the service tests
-share with HALean (`HALean/Core/ServicesJson.lean` documents the format).
+share with HALean (`SRC/LEAN/CODE/HALean/Core/ServicesJson.lean` documents the format).
 
 A spec is `{fields: [<field>, ...], extra: prevent|allow|remove}`; a field is
 `{key, type}` or `{key, value: <validator>}` with `required`, `default`,

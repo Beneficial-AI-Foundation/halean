@@ -8,13 +8,13 @@ function by function, so it can be formally verified and still track upstream.
 | Automation engine (triggers → conditions → actions, run modes) | `HALean/Automation/` | `halean-automation` | done, tested against real HA |
 | Templates (Jinja) | `HALean/Template/` | `halean-template` (test driver) | subset done, used by automations, tested against real HA |
 | Scripts (`script.*` entities and services) | `HALean/Script/` | `halean-script` | subset done, tested against real HA, runs with the bridge (`--scripts`) |
-| State machine (`hass.states`) | `HALean/Core/StateMachine.lean` | `halean-core-states` (test driver) | done, tested against real HA |
-| Event bus (`hass.bus`) | `HALean/Core/EventBus.lean` | `halean-core-events` (test driver) | subset done (callback listeners), tested against real HA |
-| Service registry (`hass.services`) | `HALean/Core/ServiceRegistry.lean` | `halean-core-services` | subset done, tested against real HA |
-| Core (`hass`: states, bus and services joined) | `HALean/Core/Hass.lean` | `halean-core` (test driver) | subset done (callback and `async def` listeners, handlers that suspend, tasks and the event loop's ready queue, `async_block_till_done`), tested against real HA |
+| State machine (`hass.states`) | `SRC/LEAN/CODE/HALean/Core/StateMachine.lean` | `halean-core-states` (test driver) | done, tested against real HA |
+| Event bus (`hass.bus`) | `SRC/LEAN/CODE/HALean/Core/EventBus.lean` | `halean-core-events` (test driver) | subset done (callback listeners), tested against real HA |
+| Service registry (`hass.services`) | `SRC/LEAN/CODE/HALean/Core/ServiceRegistry.lean` | `halean-core-services` | subset done, tested against real HA |
+| Core (`hass`: states, bus and services joined) | `SRC/LEAN/CODE/HALean/Core/Hass.lean` | `halean-core` (test driver) | subset done (callback and `async def` listeners, handlers that suspend, tasks and the event loop's ready queue, `async_block_till_done`), tested against real HA |
 
 `HALean/Core/` holds what every service shares (states, time, JSON). The three
-core services also run joined (`HALean/Core/Hass.lean`): the state machine and
+core services also run joined (`SRC/LEAN/CODE/HALean/Core/Hass.lean`): the state machine and
 the registry fire through the bus model, and listeners and handlers act on the
 whole core. All
 services share one `manifest.yaml`, one pinned HA release, one bridge and one
@@ -263,7 +263,7 @@ in `tests/scenarios/`:
   fires on admission, before the run starts.
 * `repeat` aborts after 10,000 iterations.
 
-### State machine (`HALean/Core/StateMachine.lean`)
+### State machine (`SRC/LEAN/CODE/HALean/Core/StateMachine.lean`)
 
 `homeassistant/core.py`'s `State` and `StateMachine` as a pure model:
 `asyncSet : StateMachine → ... → (now : Int) → Except SMError (StateMachine × List SMEvent)`.
@@ -287,13 +287,13 @@ the harness passes explicitly); HA's `as_dict()` is cached and keeps a stale
 (`test_as_dict_cache_is_stale_after_report` pins the upstream behaviour);
 attribute dicts print with sorted keys; a JSON float written without a
 fraction or exponent sign (`1e16`) reads as an int.
-### Service registry (`HALean/Core/ServiceRegistry.lean`)
+### Service registry (`SRC/LEAN/CODE/HALean/Core/ServiceRegistry.lean`)
 
 `hass.services` (`ServiceRegistry` in `homeassistant/core.py`) as a pure model.
 `halean-core-services` takes one operation per JSON line (`register`, `remove`,
 `has`, `supports_response`, `list`, `list_domain`, `call`, each with an explicit
 `now`) and answers with the result or the exception, the events fired and the
-`homeassistant.core` log records (format in `Exe/CoreServices.lean`).
+`homeassistant.core` log records (format in `SRC/LEAN/CODE/Exe/CoreServices.lean`).
 Handlers are specs (return a value, echo the `ServiceCall`, raise an exception)
 and schemas are `probatio` mapping schemas built from a spec, so behaviour is
 observable.
@@ -314,8 +314,8 @@ dependency like Jinja2, so its version is pinned too (`upstream.probatio`,
 in `manifest.yaml` as `probatio:<file>::<name>`, hashed by `tools/drift.py`
 against the same pinned version.
 
-**Schemas** (`HALean/Core/Probatio.lean`, `ConfigValidation.lean`,
-`Schema.lean`). A spec (format in `HALean/Core/ServicesJson.lean`) is turned
+**Schemas** (`SRC/LEAN/CODE/HALean/Core/Probatio.lean`, `ConfigValidation.lean`,
+`Schema.lean`). A spec (format in `SRC/LEAN/CODE/HALean/Core/ServicesJson.lean`) is turned
 into a real `probatio.Schema` by `tests/differential/schema_spec.py`, with the
 real `config_validation` objects for `cv.*`, and decoded by HALean; both sides
 validate the same data. `tests/core/services/validators.yaml` exercises every
@@ -343,7 +343,7 @@ background calls; the thread-safe wrappers (`register`, `remove`, `call`,
 non-printable non-ASCII characters (Python escapes them, HALean does not);
 `NaN`/`Infinity` in the input JSON.
 
-### Core (`HALean/Core/Hass.lean`)
+### Core (`SRC/LEAN/CODE/HALean/Core/Hass.lean`)
 
 The three core services joined, as `homeassistant.core.HomeAssistant` wires
 them: `Hass` holds the state machine, the bus and the registry, and every
@@ -382,7 +382,7 @@ retrieved` (logger `homeassistant`): at once for a task done during its
 eager start, when its done callback has run otherwise, or, if
 `async_block_till_done`'s `tasks` list holds it, when the next check drops
 that list. The scheduler's theorems (FIFO, `block_till_done` leaves no
-task) are in `HALean/Core/HassSchedProofs.lean`.
+task) are in `SRC/LEAN/PROOF/HALeanProofs/Core/HassSchedProofs.lean`.
 
 `halean-core` takes one operation per JSON line (`set`, `remove`, `get`,
 `fire`, `listen`, `listen_once`, `unsub`, `listeners`, `register`,
@@ -391,7 +391,7 @@ with the clock `now` in µs) and answers
 with the result and one ordered trace: deliveries (`Event.as_dict()`, states
 as `as_dict()`), the outcome of every scripted service call, and the
 `homeassistant.core` and `homeassistant` log records (format in
-`Exe/Core.lean`). `tests/differential/test_core.py` runs each
+`SRC/LEAN/CODE/Exe/Core.lean`). `tests/differential/test_core.py` runs each
 case in `tests/core/hass/*.yaml` on a real in-process `hass` (frozen clock;
 `@callback` and `async def` listeners and `async def` handlers built from the
 same scripts; HA's own loop exception handler from `homeassistant.runner`)
@@ -439,7 +439,7 @@ task's resumption can wait across operations. The ready queue's FIFO order is
 proved for the handles the model creates; I/O, timers and other HA tasks
 that would interleave on a running instance are not modelled.
 
-### Event bus (`HALean/Core/EventBus.lean`)
+### Event bus (`SRC/LEAN/CODE/HALean/Core/EventBus.lean`)
 
 `hass.bus` (`EventBus`, with `Event`/`EventOrigin`/`Context` as far as the bus
 needs them) as a pure model: `step : (now : Nat) → Bus → Op → Bus × Result`.
@@ -450,7 +450,7 @@ receipts, so every ordering decision of the bus can be observed.
 `halean-core-events` takes one operation per JSON line (`listen`,
 `listen_once`, `unsub`, `fire`, `listeners`, each with the clock `now` in µs)
 and answers with the result, the deliveries in order and the errors logged
-(format in `Exe/CoreEvents.lean`). `tests/differential/test_events.py`
+(format in `SRC/LEAN/CODE/Exe/CoreEvents.lean`). `tests/differential/test_events.py`
 runs each case in `tests/core/events/*.yaml` on HA's own `hass.bus` (frozen
 clock, `async_block_till_done()` after every operation) and on
 `halean-core-events`, starting the model from HA's current listener table.
@@ -473,7 +473,7 @@ queue limit but not proved yet.
 `halean-script` runs the scripts of a `scripts.yaml` (`object_id: config`)
 as `script.<object_id>` entities, with the automation engine's executor: a
 script entity is an `Automation` without triggers, and
-`HALean/Script/Entity.lean` plans what each `script.*` service does, which
+`SRC/LEAN/CODE/HALean/Script/Entity.lean` plans what each `script.*` service does, which
 the engine carries out (`startScript`, `callLocal`, `stopRun` in
 `Engine.lean`). Inputs are `init` (scripts as ordered `[object_id, config]`
 pairs, `bridge/protocol.py` `protocol_scripts`), `call` (a blocking call of
@@ -509,44 +509,44 @@ Known gaps:
 * Field selectors are not validated. Reload compares configs as sent, so
   reordering a script's `variables` counts as a change (HA compares dicts).
 
-## Proved so far (`HALean/Automation/Proofs.lean`)
+## Proved so far (`SRC/LEAN/PROOF/HALeanProofs/Automation/Proofs.lean`)
 
 `evalAnd_nil`, `evalOr_nil`, `evalCond_disabled`, `evalNot_disabled`,
 `evalAnd_all_disabled`, `checkAutomationConditions_nil`, `testConditions_nil`,
 `match_invert`, `match_all`, `single_exclusive`, `restart_never_rejects`,
 `admit_bounded` (queued/parallel never exceed `max`), `queued_waits`, `templateCond_static`.
 
-`HALean/Core/StateSpec.lean` (functions proved to compute what upstream
+`SRC/LEAN/PROOF/HALeanProofs/Core/StateSpec.lean` (functions proved to compute what upstream
 computes, see PROPERTIES.md): `validEntityId_iff`, `validDomain_iff`
 (each accepts exactly the strings its regex matches), `splitEntityId_some`
 (`str.partition(".")` with both sides non-empty).
-`HALean/Template/PyIntSpec.lean`: `parseIntChars_iff` (Python's `int(str)` on
+`SRC/LEAN/PROOF/HALeanProofs/Template/PyIntSpec.lean`: `parseIntChars_iff` (Python's `int(str)` on
 ASCII text is exactly its grammar; non-ASCII text is refused with an error).
-`HALean/Template/ParseTimeSpec.lean`: `parseTimeSeconds_iff` (`parse_time`, which
+`SRC/LEAN/PROOF/HALeanProofs/Template/ParseTimeSpec.lean`: `parseTimeSeconds_iff` (`parse_time`, which
 `cv.time` uses, built on that `int()`).
-`HALean/Template/SyntaxSpec.lean`: `isTemplateString_iff` (`is_template_string`).
-`HALean/Template/CvBooleanSpec.lean`: `cvBooleanText_iff` (`cv.boolean` on strings).
-`HALean/Automation/SlugifySpec.lean`: `slugify_fixed_iff` (what `cv.slug` accepts),
+`SRC/LEAN/PROOF/HALeanProofs/Template/SyntaxSpec.lean`: `isTemplateString_iff` (`is_template_string`).
+`SRC/LEAN/PROOF/HALeanProofs/Template/CvBooleanSpec.lean`: `cvBooleanText_iff` (`cv.boolean` on strings).
+`SRC/LEAN/PROOF/HALeanProofs/Automation/SlugifySpec.lean`: `slugify_fixed_iff` (what `cv.slug` accepts),
 `slugifyChars_valid` (every non-empty `util.slugify` result is a valid slug).
 
-`HALean/Template/Proofs.lean`: `render_static` (static templates are never
+`SRC/LEAN/PROOF/HALeanProofs/Template/Proofs.lean`: `render_static` (static templates are never
 evaluated), `resultAsBoolean_none`, `cvBoolean_bool`, `iif_none`, `iif_truthy`.
 
-`HALean/Core/Proofs.lean` (state machine): `set_same_only_reports` (same state
+`SRC/LEAN/PROOF/HALeanProofs/Core/Proofs.lean` (state machine): `set_same_only_reports` (same state
 and attributes: only `last_reported` changes, only `state_reported` fires),
 `set_same_state_keeps_last_changed`, `set_frame` (a set touches no other
 entity), `set_keys` / `remove_keys` / `mem_domainEntityIds` (the ids of a
 domain are exactly those set and not removed since), `remove_then_get_none`,
 `reserve_then_unavailable`.
 
-`HALean/Core/ServiceRegistryProofs.lean`: `has_after_register` (registration is
+`SRC/LEAN/PROOF/HALeanProofs/Core/ServiceRegistryProofs.lean`: `has_after_register` (registration is
 case-insensitive), `has_after_remove` and `call_after_remove_not_found` (after
 `async_remove`, `has_service` is false and a call raises `ServiceNotFound`),
 `call_none_return_response_errors`, `call_only_needs_return_response`,
 `call_return_response_needs_blocking`; `wf_register`/`wf_remove` (keys stay
 lowercase).
 
-`HALean/Core/ProbatioProofs.lean` (schemas): `checkIn_ok_iff` / `checkNotIn_ok_iff`
+`SRC/LEAN/PROOF/HALeanProofs/Core/ProbatioProofs.lean` (schemas): `checkIn_ok_iff` / `checkNotIn_ok_iff`
 (`In` accepts exactly the members of its container, under Python `==`, and
 returns the value unchanged; `NotIn` exactly the non-members),
 `checkRange_ok` / `checkRange_min` / `checkRange_max` / `checkRange_not_number`
@@ -554,7 +554,7 @@ returns the value unchanged; `NotIn` exactly the non-members),
 `None`, list or dict), `ensureList_is_list` / `ensureList_list`,
 `checkCoerce_int` (`Coerce(int)` only produces ints), `checkPort_range`.
 
-`HALean/Core/EventBusProofs.lean` (event bus): `once_at_most_once` (over any
+`SRC/LEAN/PROOF/HALeanProofs/Core/EventBusProofs.lean` (event bus): `once_at_most_once` (over any
 sequence of operations, with any listener reactions, a `listen_once` listener
 is delivered at most once), `gone_silent` (a listener that is out of the table
 never receives anything again), `reachable_wf` (every bus reachable from
@@ -562,7 +562,7 @@ never receives anything again), `reachable_wf` (every bus reachable from
 reachable bus, unsubscribing takes the listener out of the table, and it
 receives nothing over any later operations), `snapshot_match_all` / `snapshot_excluded` (a dispatch iterates over the
 event type's listeners, then the `MATCH_ALL` ones unless the type is excluded).
-`HALean/Core/HassProofs.lean` (joined core): `quiet` (while the bus is
+`SRC/LEAN/PROOF/HALeanProofs/Core/HassProofs.lean` (joined core): `quiet` (while the bus is
 dispatching, no script delivers anything: firing, setting or removing states,
 calling services whose handlers do all of this again, registering services;
 everything is queued and no `listen_once` listener is used up),
@@ -571,7 +571,7 @@ snapshot listeners that pass their filter, once each, in order, whatever their
 scripts do), `fireInternal_first` / `set_delivers_first` (when nothing is
 dispatching, a successful `async_set`'s `state_changed` reaches exactly those
 listeners before anything else is delivered).
-`HALean/Script/Proofs.lean`: `callResponse_no_response`, `callResponse_dict`
+`SRC/LEAN/PROOF/HALeanProofs/Script/Proofs.lean`: `callResponse_no_response`, `callResponse_dict`
 (a caller asking for a response gets a dict or an error), `entityState_on`,
 `stopped_nested_cancels`, `supportsMax_iff`.
 

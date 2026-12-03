@@ -163,7 +163,7 @@ def test_probatio_matches_pin() -> None:
     manifest = yaml.safe_load((ROOT / "manifest.yaml").read_text())
     assert manifest["upstream"].get("probatio") == version("probatio"), (
         f"harness runs probatio {version('probatio')} but manifest.yaml says "
-        f"{manifest['upstream'].get('probatio')}; re-check HALean/Core/Probatio.lean")
+        f"{manifest['upstream'].get('probatio')}; re-check SRC/LEAN/CODE/HALean/Core/Probatio.lean")
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])

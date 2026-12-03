@@ -1,0 +1,53 @@
+/-
+  All proofs and spec-proving lemmas of HALean (library HALeanProofs).
+  Nothing here is imported by the code library HALean.
+-/
+import HALeanProofs.Automation.Proofs
+import HALeanProofs.Script.Proofs
+import HALeanProofs.Template.Proofs
+import HALeanProofs.Core.EventBusProofs
+import HALeanProofs.Core.Proofs
+import HALeanProofs.Core.StateSpec
+import HALeanProofs.Template.PyIntSpec
+import HALeanProofs.Template.ParseTimeSpec
+import HALeanProofs.Template.SyntaxSpec
+import HALeanProofs.Template.CvBooleanSpec
+import HALeanProofs.Automation.SlugifySpec
+import HALeanProofs.Core.ServiceRegistryProofs
+import HALeanProofs.Core.ProbatioProofs
+import HALeanProofs.Core.HassProofs
+import HALeanProofs.Core.HassSchedProofs
+import HALeanProofs.Automation.ConditionSpec
+import HALeanProofs.Automation.ConfigSpec
+import HALeanProofs.Automation.EngineSpec
+import HALeanProofs.Automation.EngineSpec2
+import HALeanProofs.Automation.EngineSpec3
+import HALeanProofs.Automation.EngineSpec4
+import HALeanProofs.Automation.LocationSpec
+import HALeanProofs.Automation.ProtocolSpec
+import HALeanProofs.Automation.ScriptSpec
+import HALeanProofs.Automation.SunSpec
+import HALeanProofs.Automation.TimePeriodSpec
+import HALeanProofs.Core.ConfigValidationSpec
+import HALeanProofs.Core.EventBusSpec2
+import HALeanProofs.Core.HassSpec
+import HALeanProofs.Core.ProbatioSpec
+import HALeanProofs.Core.PyJsonSpec
+import HALeanProofs.Core.SchemaSpec
+import HALeanProofs.Core.ServiceRegistrySpec
+import HALeanProofs.Core.ServicesJsonSpec
+import HALeanProofs.Core.StateMachineSpec
+import HALeanProofs.Core.StateSpec2
+import HALeanProofs.Core.TypesSpec
+import HALeanProofs.Script.ConfigSpec
+import HALeanProofs.Script.EntitySpec
+import HALeanProofs.Script.ProtocolSpec
+import HALeanProofs.Script.ServiceSpec
+import HALeanProofs.Template.DateParseSpec
+import HALeanProofs.Template.RegexSpec
+import HALeanProofs.Template.RenderSpec
+import HALeanProofs.Template.RenderSpec2
+import HALeanProofs.Template.RenderSpec3
+import HALeanProofs.Template.SyntaxSpec2
+import HALeanProofs.Template.TimeSpec
+import HALeanProofs.Template.ValueSpec

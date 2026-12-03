@@ -70,7 +70,7 @@ ENGINE = Path(os.environ.get("HALEAN_ENGINE") or _default_exe("halean-automation
 SCRIPT_ENGINE = Path(os.environ.get("HALEAN_SCRIPT_ENGINE") or _default_exe("halean-script"))
 _LOG = logging.getLogger("halean.bridge")
 
-# HA WebSocket error codes -> engine ErrKind (see HALean/Script.lean `ErrKind`)
+# HA WebSocket error codes -> engine ErrKind (see SRC/LEAN/CODE/HALean/Script.lean `ErrKind`)
 ERROR_KIND = {
     "invalid_format": "invalid",
     "not_found": "ha_error",
