@@ -1,0 +1,62 @@
+name = "HALean"
+version = "0.1.0"
+# Three layers (AGENTS.md): CODE is the implementation, SPEC the statements of
+# what is proved, PROOF the proofs. CODE imports neither SPEC nor PROOF, so the
+# executables contain no proof code.
+# Only the libraries are default targets: every lean_exe root must declare a
+# top-level `main`, so importing all executable roots into one environment (as
+# probe-lean does with the default targets) can never work. Build executables
+# by name:
+#   lake build halean-automation halean-script ...   (README, "Setup")
+defaultTargets = ["CODE", "SPEC", "PROOF"]
+
+[[lean_lib]]
+name = "CODE"
+roots = ["CODE.HALean"]
+
+[[lean_lib]]
+name = "SPEC"
+roots = ["SPEC.HALeanSpec"]
+
+[[lean_lib]]
+name = "PROOF"
+roots = ["PROOF.HALeanProofs"]
+
+# One executable per service. Each speaks JSON lines on stdin/stdout. Their root
+# modules live in CODE/Exe/, outside the CODE library (its root is
+# CODE.HALean), so no module is both a library module and an executable root.
+[[lean_exe]]
+name = "halean-automation"
+root = "CODE.Exe.Automation"
+
+[[lean_exe]]
+name = "halean-template"
+root = "CODE.Exe.Template"
+
+[[lean_exe]]
+name = "halean-sun-grid"
+root = "CODE.Exe.SunGrid"
+
+[[lean_exe]]
+name = "halean-core-states"
+root = "CODE.Exe.CoreStates"
+
+[[lean_exe]]
+name = "halean-core-services"
+root = "CODE.Exe.CoreServices"
+
+[[lean_exe]]
+name = "halean-core-events"
+root = "CODE.Exe.CoreEvents"
+
+[[lean_exe]]
+name = "halean-core"
+root = "CODE.Exe.Core"
+
+[[lean_exe]]
+name = "halean-script"
+root = "CODE.Exe.Script"
+
+[[lean_exe]]
+name = "halean-helpers"
+root = "CODE.Exe.Helpers"

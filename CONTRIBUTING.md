@@ -10,7 +10,7 @@ and how to send a change. It follows the shared contribution standard used acros
 ## Prerequisites
 
 Install [`elan`](https://github.com/leanprover/elan), the Lean toolchain manager.
-It reads `lean-toolchain` and fetches the exact Lean/Lake version this project uses,
+It reads `SRC/LEAN/lean-toolchain` and fetches the exact Lean/Lake version this project uses,
 so you don't install Lean by hand:
 
 ```sh
@@ -24,13 +24,15 @@ sun comparisons). The Docker demo needs only Docker.
 ## Building
 
 The executables are **not** default targets: every `lean_exe` root declares a
-top-level `main`, so they are built by name (`lakefile.toml`).
+top-level `main`, so they are built by name (`SRC/LEAN/lakefile.toml`).
 
 ```sh
-lake build                       # the HALean library: the engine and all proofs
+cd SRC/LEAN                      # the Lake project (CODE, SPEC, PROOF)
+lake build                       # the libraries: the engine, the specs and all proofs
 lake build halean-automation halean-script halean-template halean-sun-grid \
   halean-core halean-core-states halean-core-services halean-core-events \
   halean-helpers                 # the service executables
+cd ../..                         # the tests run from the repository root
 ```
 
 HALean builds on Linux, macOS and Windows; released engine binaries are published for
@@ -40,11 +42,11 @@ and the project's GitHub Releases).
 ## Testing
 
 ```sh
-uv run tests/run_scenarios.py          # behaviour scenarios (engine only)
-uv run tests/run_script_scenarios.py   # script scenarios
-uv run tests/differential/run.py       # scenarios + templates vs a real Home Assistant
-uv run --with astral==2.2 tests/sun/compare.py   # sunrise/sunset vs astral
-lake env lean tools/Axioms.lean        # axiom audit of every HALean theorem
+uv run SRC/tests/run_scenarios.py          # behaviour scenarios (engine only)
+uv run SRC/tests/run_script_scenarios.py   # script scenarios
+uv run SRC/tests/differential/run.py       # scenarios + templates vs a real Home Assistant
+uv run --with astral==2.2 SRC/tests/sun/compare.py   # sunrise/sunset vs astral
+(cd SRC/LEAN && lake env lean ../TOOLS/Axioms.lean)   # axiom audit of every theorem
 ```
 
 The differential and live tests drive a pinned Home Assistant release and can be
@@ -58,7 +60,7 @@ locally before opening a PR.
 Correctness here comes from machine-checked proofs, so the sources must stay free of
 proof escape hatches:
 
-- **No `sorry`, `admit` or `native_decide`.** The axiom audit (`tools/Axioms.lean`,
+- **No `sorry`, `admit` or `native_decide`.** The axiom audit (`SRC/TOOLS/Axioms.lean`,
   run in CI) pins every theorem to `propext`, `Classical.choice` and `Quot.sound`;
   `sorry` introduces `sorryAx` and `native_decide` introduces `Lean.ofReduceBool`,
   neither of which is allowed, so either one reachable from a theorem fails the audit.
@@ -69,7 +71,7 @@ proof escape hatches:
 1. **Branch** off `master` (or fork the repository).
 2. Keep each pull request focused, and add or update a spec/test for behaviour you
    change — tests are theorems here. When you change a translated service, keep
-   `manifest.yaml` and the drift check (`tools/drift.py`) in sync.
+   `manifest.yaml` and the drift check (`SRC/TOOLS/drift.py`) in sync.
 3. Make sure `lake build`, the executables you touched, the axiom audit and the
    relevant test suites pass, and that CI is green.
 4. Write a clear PR description: what changed, why, and how you verified it.

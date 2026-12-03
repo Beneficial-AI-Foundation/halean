@@ -13,29 +13,31 @@ jobs:
       - uses: actions/checkout@v7
       - uses: leanprover/lean-action@v1
         with:
-          # the library (default target) plus every executable, so pull
-          # requests still compile the Exe/ roots
-          build-args: HALean halean-automation halean-script halean-template halean-sun-grid halean-core halean-core-states halean-core-services halean-core-events halean-helpers
+          lake-package-directory: SRC/LEAN
+          # the libraries (default targets) plus every executable, so pull
+          # requests still compile the CODE/Exe/ roots
+          build-args: CODE SPEC PROOF halean-automation halean-script halean-template halean-sun-grid halean-core halean-core-states halean-core-services halean-core-events halean-helpers
       - name: Axiom audit (only propext, Quot.sound, Classical.choice)
-        run: lake env lean tools/Axioms.lean
+        working-directory: SRC/LEAN
+        run: lake env lean ../TOOLS/Axioms.lean
       - uses: astral-sh/setup-uv@v10.4.0
       - name: Scenario suites (engine only)
         run: |
-          uv run tests/run_scenarios.py
-          uv run tests/run_script_scenarios.py
+          uv run SRC/tests/run_scenarios.py
+          uv run SRC/tests/run_script_scenarios.py
       - name: Differential tests against the pinned Home Assistant release
         # in-process HA from pytest-homeassistant-custom-component (pinned in
         # tests/differential/run.py), against every executable built above
-        run: uv run tests/differential/run.py
+        run: uv run SRC/tests/differential/run.py
       - name: Sunrise/sunset against astral
-        run: uv run --with astral==2.2 tests/sun/compare.py
+        run: uv run --with astral==2.2 SRC/tests/sun/compare.py
       - name: Upstream checkout (README, "Upstream source")
         run: |
-          tag=$(sed -n 's/^  tag: //p' manifest.yaml)
+          tag=$(sed -n 's/^  tag: //p' SRC/manifest.yaml)
           git clone --depth 1 --filter=blob:none --sparse --branch "$tag" \
-            https://github.com/home-assistant/core upstream/ha-core
+            https://github.com/home-assistant/core SRC/upstream/ha-core
           c=/homeassistant/components
-          git -C upstream/ha-core sparse-checkout set --no-cone '/homeassistant/*.py' \
+          git -C SRC/upstream/ha-core sparse-checkout set --no-cone '/homeassistant/*.py' \
             /homeassistant/helpers/ /homeassistant/util/ /homeassistant/auth/ /homeassistant/generated/ \
             $c/__init__.py $c/automation/ $c/blueprint/ $c/counter/ $c/device_automation/ \
             $c/device_tracker/ $c/homeassistant/ $c/input_boolean/ $c/input_datetime/ $c/input_number/ \
@@ -44,5 +46,5 @@ jobs:
             $c/webhook/ $c/zone/
       - name: Manifest is current with the pinned release (drift)
         run: |
-          uv run tools/drift.py check
-          uv run tests/drift_deps.py
+          uv run SRC/TOOLS/drift.py check
+          uv run SRC/tests/drift_deps.py

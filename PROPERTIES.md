@@ -8,7 +8,7 @@ model-check them. Contributions and better ideas are very welcome.
 The automation engine is one pure function:
 
 ```lean
-Engine.step : Engine → Input → Engine × List Cmd      -- HALean/Automation/Engine.lean
+Engine.step : Engine → Input → Engine × List Cmd      -- SRC/LEAN/CODE/HALean/Automation/Engine.lean
 ```
 
 `Input` is everything Home Assistant tells the engine: initial states and
@@ -17,7 +17,7 @@ automations, state changes, events, clock ticks and service-call results.
 or log. The engine never does I/O and never reads a clock, so any run can be
 replayed and reasoned about as a sequence of `Input`s. Automations are parsed
 from the user's own `automations.yaml` (`decodeAutomation` in
-`HALean/Automation/Config.lean`), the same file HA's visual automation editor
+`SRC/LEAN/CODE/HALean/Automation/Config.lean`), the same file HA's visual automation editor
 writes.
 
 How faithful the model is: every translated function maps to its upstream
@@ -27,7 +27,7 @@ not **proven**, equivalent to HA. The README lists the known gaps.
 
 ## Already proved
 
-In `HALean/Automation/Proofs.lean` and `HALean/Template/Proofs.lean`:
+In `SRC/LEAN/PROOF/HALeanProofs/Automation/Proofs.lean` and `SRC/LEAN/PROOF/HALeanProofs/Template/Proofs.lean`:
 
 | Theorem | Says |
 |---|---|
@@ -38,17 +38,17 @@ In `HALean/Automation/Proofs.lean` and `HALean/Template/Proofs.lean`:
 | `evalAnd_nil`, `evalOr_nil`, `evalNot_disabled`, `evalAnd_all_disabled`, ... | edge cases of HA's three-valued conditions (true / false / `None` for disabled) |
 | `match_invert`, `match_all` | `not_to` is exactly the complement of `to`; no `from`/`to` matches everything |
 | `render_static`, `templateCond_static` | a template without `{{ }}`/`{% %}` is never evaluated |
-| `has_after_register` (`HALean/Core/ServiceRegistryProofs.lean`) | service registration is case-insensitive: after registering `Light.Turn_On`, `has_service` is true for every spelling with the same lowercase form |
+| `has_after_register` (`SRC/LEAN/PROOF/HALeanProofs/Core/ServiceRegistryProofs.lean`) | service registration is case-insensitive: after registering `Light.Turn_On`, `has_service` is true for every spelling with the same lowercase form |
 | `has_after_remove`, `call_after_remove_not_found` | after `async_remove`, `has_service` is false and `async_call` raises `ServiceNotFound` (lowercased names), fires no event and logs nothing |
 | `call_none_return_response_errors`, `call_only_needs_return_response`, `call_return_response_needs_blocking` | the `return_response` rules of `async_call`: each violation raises `ServiceValidationError` before the schema, the event or the handler |
 | `wf_register`, `wf_remove` | every reachable registry has only lowercase domain and service keys (the invariant the call theorems assume) |
-| `checkIn_ok_iff`, `checkNotIn_ok_iff` (`HALean/Core/ProbatioProofs.lean`) | a schema's `In` accepts exactly the members of its container (Python `==`, so `True` is a member of `[1]`) and returns the value unchanged; `NotIn` exactly the non-members |
+| `checkIn_ok_iff`, `checkNotIn_ok_iff` (`SRC/LEAN/PROOF/HALeanProofs/Core/ProbatioProofs.lean`) | a schema's `In` accepts exactly the members of its container (Python `==`, so `True` is a member of `[1]`) and returns the value unchanged; `NotIn` exactly the non-members |
 | `checkRange_ok`, `checkRange_min`, `checkRange_max`, `checkRange_not_number` | `Range` with numeric bounds never accepts a number outside them (inclusive or exclusive), nor a value that is not a number, and returns what it accepts unchanged. Numeric bounds are the only ones the schema decoder accepts; probatio compares any bounds (`Range(min="a")` accepts `"b"`), so the last theorem says nothing about those |
 | `ensureList_is_list`, `checkCoerce_int`, `checkPort_range` | `EnsureList` always yields a list; `Coerce(int)` only yields ints; `Port` only ints from 1 to 65535 |
 
 These are about single functions (e.g. the admission decision `admit`). The
 first theorem about whole executions of `Engine.step` is in
-`HALean/Automation/EngineBound.lean`:
+`SRC/LEAN/PROOF/HALeanProofs/Automation/EngineBound.lean`:
 
 | Theorem | Says |
 |---|---|
@@ -74,8 +74,8 @@ With script entities (`scripts ≠ []`) the bound is not proved, and the
 invariant above does not hold at every point: a `restart` start adds its run
 before it stops the others (as HA does, "first add the new run and then stop
 any other runs"), so for a moment there are two. Looking at that case found a
-re-entrancy bug in HALean (`tests/script_scenarios/restart_reentry.yaml`, checked
-against HA 2026.10.4 by `tests/differential/test_scripts.py`). Script `x`
+re-entrancy bug in HALean (`SRC/tests/script_scenarios/restart_reentry.yaml`, checked
+against HA 2026.10.4 by `SRC/tests/differential/test_scripts.py`). Script `x`
 (`restart`) waits on a service call, and script `c` (`queued`) calls `x`. Two
 calls to `c` are made, then an outside call to `x`. `x`'s restart stops its
 running run. That cancels `c`'s first run, which hands `c`'s lock to `c`'s
@@ -99,8 +99,8 @@ out, the engine logs an error and does nothing more.
 
 ## Helpers
 
-In `HALean/Helpers/Proofs.lean`, about the helper state machines
-(`HALean/Helpers/`):
+In `SRC/LEAN/PROOF/HALeanProofs/Helpers/Proofs.lean`, about the helper state machines
+(`SRC/LEAN/CODE/HALean/Helpers/`):
 
 | Theorem | Says |
 |---|---|
@@ -140,20 +140,20 @@ determine its result stays `translated`, and its notes name the theorems as
 partial. The remaining trust is in the predicate matching Python, which is
 short enough to check by eye.
 
-| Upstream function | Theorem (`HALean/Core/StateSpec.lean`) | Spec |
+| Upstream function | Theorem (`SRC/LEAN/PROOF/HALeanProofs/Core/StateSpec.lean`) | Spec |
 |---|---|---|
 | `core.py::valid_entity_id` | `validEntityId_iff` | `EntityIdRe`: `^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$`, `$` also before one final newline |
 | `core.py::valid_domain` | `validDomain_iff` | `DomainRe`: `^(?!.+__)(?!_)[\da-z_]+(?<!_)$` |
 | `core.py::split_entity_id` | `splitEntityId_some` | `str.partition(".")`, `ValueError` (here `none`) when either side is empty |
-| Python's `int(str)` (base 10), used by the `int` filter, `Coerce(int)`, `cv.time_period`, `repeat` counts | `parseIntChars_iff` (`HALean/Template/PyIntSpec.lean`) | whitespace (`Py_ISSPACE`), an optional sign, `digit (["_"] digit)*`, whitespace; ASCII text (non-ASCII is refused with an error) |
-| `util/dt.py::parse_time` (`cv.time`: time triggers, time conditions, templates) | `parseTimeSeconds_iff` (`HALean/Template/ParseTimeSpec.lean`) | `str.split(":")`, `int()` of the first two or three parts (later ones ignored), `datetime.time`'s ranges |
-| `helpers/template/__init__.py::is_template_string` (decides which config strings are templates) | `isTemplateString_iff` (`HALean/Template/SyntaxSpec.lean`) | `"{" in s and ("{%" in s or "{{" in s or "{#" in s)` |
-| `helpers/config_validation.py::boolean` on strings (service schemas, template trigger results) | `cvBooleanText_iff` (`HALean/Template/CvBooleanSpec.lean`) | `value.lower().strip()` is one of the true / false words; `str.isspace` is the exact Unicode set |
-| `helpers/condition.py::AndConditionChecker._async_check`, `OrConditionChecker`, `NotConditionChecker`, `DisabledConditionChecker` | `evalAnd_true_iff`, `evalAnd_false_iff`, `evalAnd_ne_none`, `evalOr_*_iff`, `evalNot_eq_negate_evalOr`, `evalCond_disabled` (`HALean/Automation/ConditionSpec.lean`, `Proofs.lean`) | `and` is false when a condition is false, else raises when one raised, else true (disabled conditions skipped); `or` dually; `not` is the negated `or`; a disabled condition returns `None` |
+| Python's `int(str)` (base 10), used by the `int` filter, `Coerce(int)`, `cv.time_period`, `repeat` counts | `parseIntChars_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/PyIntSpec.lean`) | whitespace (`Py_ISSPACE`), an optional sign, `digit (["_"] digit)*`, whitespace; ASCII text (non-ASCII is refused with an error) |
+| `util/dt.py::parse_time` (`cv.time`: time triggers, time conditions, templates) | `parseTimeSeconds_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/ParseTimeSpec.lean`) | `str.split(":")`, `int()` of the first two or three parts (later ones ignored), `datetime.time`'s ranges |
+| `helpers/template/__init__.py::is_template_string` (decides which config strings are templates) | `isTemplateString_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/SyntaxSpec.lean`) | `"{" in s and ("{%" in s or "{{" in s or "{#" in s)` |
+| `helpers/config_validation.py::boolean` on strings (service schemas, template trigger results) | `cvBooleanText_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/CvBooleanSpec.lean`) | `value.lower().strip()` is one of the true / false words; `str.isspace` is the exact Unicode set |
+| `helpers/condition.py::AndConditionChecker._async_check`, `OrConditionChecker`, `NotConditionChecker`, `DisabledConditionChecker` | `evalAnd_true_iff`, `evalAnd_false_iff`, `evalAnd_ne_none`, `evalOr_*_iff`, `evalNot_eq_negate_evalOr`, `evalCond_disabled` (`SRC/LEAN/PROOF/HALeanProofs/Automation/ConditionSpec.lean`, `Proofs.lean`) | `and` is false when a condition is false, else raises when one raised, else true (disabled conditions skipped); `or` dually; `not` is the negated `or`; a disabled condition returns `None` |
 | `helpers/condition.py::ConditionsChecker.async_check`, `helpers/script.py::_ScriptRun._test_conditions` | `checkAutomationConditions_iff`, `testConditions_true_iff`, `testConditions_false_iff` | true exactly when no condition raises and none is false; `_test_conditions` false at the first false condition after passing ones, `None` at an error |
-| `core.py::States.domain_entity_ids` | `domainEntityIds_zip_domainStates` (`HALean/Core/StateMachineSpec.lean`) | the main dict filtered by domain, in dict order |
-| `input_boolean` `async_turn_on` / `async_turn_off`, `ToggleEntity.async_toggle` | `state_turnOn`, `state_turnOff`, `state_toggle` (`HALean/Helpers/Proofs.lean`) | the state is `on` / `off` / the other one |
-| `helpers/config_validation.py::slug` (what it accepts) | `slugify_fixed_iff` (`HALean/Automation/SlugifySpec.lean`) | `""`, or non-empty `[0-9a-z_]` text without a leading, trailing or double `_`. Relative to `util.slugify` transcribed step by step from python-slugify's legacy pipeline (`slugifyChars`); also `slugifyChars_valid` (every non-empty slugify result is such a slug) |
+| `core.py::States.domain_entity_ids` | `domainEntityIds_zip_domainStates` (`SRC/LEAN/PROOF/HALeanProofs/Core/StateMachineSpec.lean`) | the main dict filtered by domain, in dict order |
+| `input_boolean` `async_turn_on` / `async_turn_off`, `ToggleEntity.async_toggle` | `state_turnOn`, `state_turnOff`, `state_toggle` (`SRC/LEAN/PROOF/HALeanProofs/Helpers/Proofs.lean`) | the state is `on` / `off` / the other one |
+| `helpers/config_validation.py::slug` (what it accepts) | `slugify_fixed_iff` (`SRC/LEAN/PROOF/HALeanProofs/Automation/SlugifySpec.lean`) | `""`, or non-empty `[0-9a-z_]` text without a leading, trailing or double `_`. Relative to `util.slugify` transcribed step by step from python-slugify's legacy pipeline (`slugifyChars`); also `slugifyChars_valid` (every non-empty slugify result is such a slug) |
 
 `\d` is read as the ASCII digits; Python's class also has other Unicode
 digits, which is why callers reject non-ASCII ids. The template engine uses
@@ -212,13 +212,13 @@ The engine side is already a formal model: parse the user's automations and
 run `Engine.step`. What is missing is a model of the **environment**: how
 devices respond to commands and how the world changes (a battery draining, a
 room cooling). Composing that with the engine gives a closed system whose
-traces can be model-checked. The demo in `demo/` has a tiny, informal example
-of such an environment: `demo/simulator.py` cools the room while the heater is
+traces can be model-checked. The demo in `SRC/demo/` has a tiny, informal example
+of such an environment: `SRC/demo/simulator.py` cools the room while the heater is
 off and warms it while it is on.
 
 ## Templates
 
-HA's Jinja templates (`HALean/Template/`) are translated too, with Python's
+HA's Jinja templates (`SRC/LEAN/CODE/HALean/Template/`) are translated too, with Python's
 own semantics for numbers, strings and comparisons. Candidate properties:
 
 * **Rendering always terminates** (today a step budget enforces it).
@@ -230,9 +230,9 @@ own semantics for numbers, strings and comparisons. Candidate properties:
 
 ## State machine
 
-`HALean/Core/StateMachine.lean` is pure too: each operation maps a
+`SRC/LEAN/CODE/HALean/Core/StateMachine.lean` is pure too: each operation maps a
 `StateMachine` (and the clock) to a new one plus the events fired. Proved in
-`HALean/Core/Proofs.lean`:
+`SRC/LEAN/PROOF/HALeanProofs/Core/Proofs.lean`:
 
 | Theorem | Says |
 |---|---|
@@ -251,9 +251,9 @@ its `old_state`).
 
 ## Service schemas
 
-`HALean/Core/Schema.lean` runs a probatio schema (`Validator.run`, `partial`
+`SRC/LEAN/CODE/HALean/Core/Schema.lean` runs a probatio schema (`Validator.run`, `partial`
 for now); the leaf validators are total and proved in
-`HALean/Core/ProbatioProofs.lean` (table above). Next candidates, once
+`SRC/LEAN/PROOF/HALeanProofs/Core/ProbatioProofs.lean` (table above). Next candidates, once
 `Validator.run` is total (structural recursion over the nested `Validator`):
 a schema accepts its own output (idempotence; it fails upstream too when an
 `Inclusive` key's default fills only part of its group, so the statement needs
@@ -265,10 +265,10 @@ then groups.
 
 ## Event bus
 
-`HALean/Core/EventBus.lean`: `step : now → Bus → Op → Bus × Result`, with
+`SRC/LEAN/CODE/HALean/Core/EventBus.lean`: `step : now → Bus → Op → Bus × Result`, with
 abstract listeners whose scripted reactions (fire, listen, unsubscribe, raise)
 run inside the dispatch. Every delivery is recorded in `Bus.deliveries`.
-Proved in `HALean/Core/EventBusProofs.lean`:
+Proved in `SRC/LEAN/PROOF/HALeanProofs/Core/EventBusProofs.lean`:
 
 | Theorem | Says |
 |---|---|
@@ -289,7 +289,7 @@ stops); events fired during a dispatch are delivered in FIFO order after it.
 
 ## The joined core
 
-`HALean/Core/Hass.lean` joins the three: the state machine and the registry
+`SRC/LEAN/CODE/HALean/Core/Hass.lean` joins the three: the state machine and the registry
 fire through the bus model, and listeners and service handlers are scripts
 over the whole core (set or remove states, fire, call services, register
 services, listen, unsubscribe, and in a coroutine `await asyncio.sleep(0)`
@@ -302,7 +302,7 @@ FIFO ready queue of handles (`Hass.ready`: task steps and wakeups, the done
 callback `_tasks.remove`, `asyncio.wait`'s `_on_completion`) run by
 `runLoop` while the main task (the operation) is suspended. "Not rejected"
 means the output has no `Entry.unsupported` (fuel, call depth, loop fuel, a
-main task left waiting). Proved in `HALean/Core/HassProofs.lean`:
+main task left waiting). Proved in `SRC/LEAN/PROOF/HALeanProofs/Core/HassProofs.lean`:
 
 | Theorem | Says |
 |---|---|
@@ -315,7 +315,7 @@ main task left waiting). Proved in `HALean/Core/HassProofs.lean`:
 
 The statements are those of the core without tasks; none needed a new
 hypothesis ("no async jobs" was not required). In
-`HALean/Core/HassSchedProofs.lean`, about the scheduler:
+`SRC/LEAN/PROOF/HALeanProofs/Core/HassSchedProofs.lean`, about the scheduler:
 
 | Theorem | Says |
 |---|---|
@@ -338,8 +338,8 @@ log `Error doing job`).
 ```bash
 lake build                          # builds the engine and checks all proofs
 lake build halean-automation        # the executable the scenarios drive
-uv run tests/run_scenarios.py       # engine scenarios
-uv run tests/differential/run.py    # the same scenarios against real Home Assistant
+uv run SRC/tests/run_scenarios.py       # engine scenarios
+uv run SRC/tests/differential/run.py    # the same scenarios against real Home Assistant
 ```
 
 See the README for setup (Lean toolchain path, upstream checkout).

@@ -1,7 +1,7 @@
 name: Live test against Home Assistant in Docker
 
 # The real bridge + Lean engine driving the pinned Home Assistant release in a
-# throwaway container on its real clock (tests/live/docker_e2e.py). Slow and
+# throwaway container on its real clock (SRC/tests/live/docker_e2e.py). Slow and
 # network-heavy (it pulls the HA image), so it runs on demand and weekly, not
 # on every push.
 on:
@@ -16,11 +16,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: leanprover/lean-action@v1
         with:
+          lake-package-directory: SRC/LEAN
           build-args: halean-automation halean-script
       - uses: astral-sh/setup-uv@v10.4.0
       - name: Pull the pinned Home Assistant image
         run: |
-          tag=$(sed -n 's/^  tag: //p' manifest.yaml)
+          tag=$(sed -n 's/^  tag: //p' SRC/manifest.yaml)
           docker pull "ghcr.io/home-assistant/home-assistant:$tag"
       - name: Live end-to-end test
-        run: uv run tests/live/docker_e2e.py
+        run: uv run SRC/tests/live/docker_e2e.py
