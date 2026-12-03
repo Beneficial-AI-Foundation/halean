@@ -5,20 +5,20 @@ function by function, so it can be formally verified and still track upstream.
 
 | Service | Lean | Executable | Status |
 |---|---|---|---|
-| Automation engine (triggers → conditions → actions, run modes) | `HALean/Automation/` | `halean-automation` | subset done (see "What is translated" and "Known gaps"), tested against real HA |
-| Templates (Jinja) | `HALean/Template/` | `halean-template` (test driver) | subset done, used by automations, tested against real HA |
-| Scripts (`script.*` entities and services) | `HALean/Script/` | `halean-script` | subset done, tested against real HA, runs with the bridge (`--scripts`) |
-| Helpers (`input_boolean`, `input_number`, `input_select`, `input_text`, `counter`, `timer`) | `HALean/Helpers/` | `halean-helpers` (test driver) | YAML helpers and their services done, tested against real HA; not yet connected to the engine |
-| State machine (`hass.states`) | `HALean/Core/StateMachine.lean` | `halean-core-states` (test driver) | done, tested against real HA |
-| Event bus (`hass.bus`) | `HALean/Core/EventBus.lean` | `halean-core-events` (test driver) | subset done (callback listeners), tested against real HA |
-| Service registry (`hass.services`) | `HALean/Core/ServiceRegistry.lean` | `halean-core-services` | subset done, tested against real HA |
-| Core (`hass`: states, bus and services joined) | `HALean/Core/Hass.lean` | `halean-core` (test driver) | subset done (callback and `async def` listeners, handlers that suspend, tasks and the event loop's ready queue, `async_block_till_done`), tested against real HA |
+| Automation engine (triggers → conditions → actions, run modes) | `SRC/LEAN/CODE/HALean/Automation/` | `halean-automation` | subset done (see "What is translated" and "Known gaps"), tested against real HA |
+| Templates (Jinja) | `SRC/LEAN/CODE/HALean/Template/` | `halean-template` (test driver) | subset done, used by automations, tested against real HA |
+| Scripts (`script.*` entities and services) | `SRC/LEAN/CODE/HALean/Script/` | `halean-script` | subset done, tested against real HA, runs with the bridge (`--scripts`) |
+| Helpers (`input_boolean`, `input_number`, `input_select`, `input_text`, `counter`, `timer`) | `SRC/LEAN/CODE/HALean/Helpers/` | `halean-helpers` (test driver) | YAML helpers and their services done, tested against real HA; not yet connected to the engine |
+| State machine (`hass.states`) | `SRC/LEAN/CODE/HALean/Core/StateMachine.lean` | `halean-core-states` (test driver) | done, tested against real HA |
+| Event bus (`hass.bus`) | `SRC/LEAN/CODE/HALean/Core/EventBus.lean` | `halean-core-events` (test driver) | subset done (callback listeners), tested against real HA |
+| Service registry (`hass.services`) | `SRC/LEAN/CODE/HALean/Core/ServiceRegistry.lean` | `halean-core-services` | subset done, tested against real HA |
+| Core (`hass`: states, bus and services joined) | `SRC/LEAN/CODE/HALean/Core/Hass.lean` | `halean-core` (test driver) | subset done (callback and `async def` listeners, handlers that suspend, tasks and the event loop's ready queue, `async_block_till_done`), tested against real HA |
 
-`HALean/Core/` holds what every service shares (states, time, JSON). The three
-core services also run joined (`HALean/Core/Hass.lean`): the state machine and
+`SRC/LEAN/CODE/HALean/Core/` holds what every service shares (states, time, JSON). The three
+core services also run joined (`SRC/LEAN/CODE/HALean/Core/Hass.lean`): the state machine and
 the registry fire through the bus model, and listeners and handlers act on the
 whole core. All
-services share one `manifest.yaml`, one pinned HA release, one bridge and one
+services share one `SRC/manifest.yaml`, one pinned HA release, one bridge and one
 test setup. Integrations (devices, cloud services) stay in Python.
 
 ## See it running
@@ -31,7 +31,7 @@ curl -fsSL https://github.com/Beneficial-AI-Foundation/halean/releases/latest/do
 cd halean-demo && docker compose up -d
 ```
 
-From a checkout, `cd demo && docker compose up -d` runs the same released image.
+From a checkout, `cd SRC/demo && docker compose up -d` runs the same released image.
 To try unreleased engine changes, add `--build` to build it from your working
 tree.
 
@@ -39,7 +39,7 @@ Then open <http://localhost:8124/halean-demo>. The login is in `.run/login.txt`
 next to `docker-compose.yml`, created on the first start. This starts a separate Home
 Assistant (2026.10.4) with dummy devices: a motion sensor, two lights, a heater
 and a temperature sensor. HA has **no automations of its own**. All seven in
-[`demo/automations.yaml`](demo/automations.yaml) run in the Lean engine. A
+[`SRC/demo/automations.yaml`](SRC/demo/automations.yaml) run in the Lean engine. A
 simulator walks through the hallway and lets the room cool, so the engine keeps
 reacting. The "Lean engine" card and the logbook card show each run as it
 happens. Your own Home Assistant is not touched; the demo has its own
@@ -47,51 +47,67 @@ containers, volume and port. To stop it, run `docker compose down`. To start
 over, add `-v`.
 
 ```
-Home Assistant ──WebSocket──▶ bridge/bridge.py ──JSON lines──▶ halean-automation (Lean)
+Home Assistant ──WebSocket──▶ SRC/bridge/bridge.py ──JSON lines──▶ halean-automation (Lean)
   (unchanged)   ◀─call_service── (unverified shell) ◀─commands── pure Engine.step
 ```
 
-* **`HALean/Automation/`**: the engine. `Engine.step : Engine → Input → Engine × List Cmd`
+* **`SRC/LEAN/CODE/HALean/Automation/`**: the engine. `Engine.step : Engine → Input → Engine × List Cmd`
   is pure. It never reads a clock or does I/O, so every run can be replayed.
-* **`bridge/bridge.py`**: a thin shell that talks to a stock HA over its
+* **`SRC/bridge/bridge.py`**: a thin shell that talks to a stock HA over its
   WebSocket API, the same way AppDaemon and Node-RED do. No fork is needed.
-* **`manifest.yaml` + `tools/drift.py`**: map each upstream Python function to
+* **`SRC/manifest.yaml` + `SRC/TOOLS/drift.py`**: map each upstream Python function to
   the Lean definitions that translate it, with a hash of its syntax tree and a
   hash of the module constants and unmapped helpers it uses (followed through
   imports). After an upstream pull this lists the translations to revisit. It
   does not follow methods called through `self` or an object, nor code
   outside Home Assistant, so a clean run is strong evidence, not a proof,
   that nothing a translation depends on changed.
-* **`protocol/schema.json`**: the versioned wire protocol.
+* **`SRC/protocol/schema.json`**: the versioned wire protocol.
 
 ## Setup
 
 ```bash
 export ELAN_HOME=/Volumes/MacStorage/AppData/elan
 export PATH=$ELAN_HOME/bin:$PATH
-lake build                       # the HALean library: engine + all proofs
+cd SRC/LEAN                      # the Lake project (CODE, SPEC, PROOF)
+lake build                       # the libraries: engine, specs and all proofs
 lake build halean-automation halean-script halean-template halean-sun-grid \
   halean-core halean-core-states halean-core-services halean-core-events \
   halean-helpers  # the executables the tests drive
-uv run tests/run_scenarios.py    # behaviour scenarios (engine only)
-uv run tests/run_script_scenarios.py  # script scenarios (halean-script only)
-uv run tests/differential/run.py # scenarios + template cases through a real Home Assistant vs Lean
-uv run tests/bridge_e2e.py       # bridge against a fake HA WebSocket server
-uv run --with astral==2.2 tests/sun/compare.py  # sunrise/sunset vs astral, to the microsecond
-uv run tests/live/docker_e2e.py  # bridge + engine driving the pinned HA release in a throwaway Docker container
-lake env lean tools/Axioms.lean  # axiom audit of every HALean theorem
+lake env lean ../TOOLS/Axioms.lean  # axiom audit of every theorem
+cd ../..
+uv run SRC/tests/run_scenarios.py    # behaviour scenarios (engine only)
+uv run SRC/tests/run_script_scenarios.py  # script scenarios (halean-script only)
+uv run SRC/tests/differential/run.py # scenarios + template cases through a real Home Assistant vs Lean
+uv run SRC/tests/bridge_e2e.py       # bridge against a fake HA WebSocket server
+uv run --with astral==2.2 SRC/tests/sun/compare.py  # sunrise/sunset vs astral, to the microsecond
+uv run SRC/tests/live/docker_e2e.py  # bridge + engine driving the pinned HA release in a throwaway Docker container
 ```
 
 The executables are not default targets: every `lean_exe` root declares a
 top-level `main`, so importing all of them into one environment (as tools
-that import the default targets do) cannot work (`lakefile.toml`). Build them
+that import the default targets do) cannot work (`SRC/LEAN/lakefile.toml`). Build them
 by name, as above.
+
+## Layout, specs and VeriLib releases
+
+* `SRC/LEAN/` is the Lake project, in three layers: `CODE/` (the implementation and the
+  executables' roots in `CODE/Exe/`), `SPEC/` (what is proved, as named `def <name> : Prop`
+  statements with plain-English descriptions) and `PROOF/` (all theorems; `PROOF/HALeanProofs/Specs/`
+  has one theorem per spec, a wrapper around the original theorem). The executables are built from
+  `CODE` only.
+* `specs.csv` lists the user-facing (PRIMARY) specs in plain English, sorted into Security, Privacy,
+  Stability and Correctness; each category folder in `SRC/LEAN/SPEC/HALeanSpec/SPECS_FOR_HUMANS/` has
+  a README with what is proved and what is not yet. `SRC/LEAN/SPEC/DEPENDENCIES.md` is the spec
+  dependency graph (`SRC/TOOLS/SpecGraph.lean`), which decides PRIMARY and SECONDARY.
+* `veriapps-build.toml` and `SRC/packaging/` let VeriLib build, check and sign the Linux release
+  offline (`AGENTS.md` has the conventions).
 
 ## Live test against Home Assistant in Docker
 
-`tests/live/docker_e2e.py` starts `ghcr.io/home-assistant/home-assistant:<tag>`, where
+`SRC/tests/live/docker_e2e.py` starts `ghcr.io/home-assistant/home-assistant:<tag>`, where
 `<tag>` is the release pinned in `manifest.yaml`, in a container named `halean-e2e`.
-The container runs on port 18123 with its own config in `tests/live/.run/`, and
+The container runs on port 18123 with its own config in `SRC/tests/live/.run/`, and
 is removed afterwards (`--keep` leaves it running). It never touches any other
 Home Assistant. The test onboards a test user (random password, never printed),
 runs the real bridge and engine with three automations, and checks on HA's real
@@ -104,7 +120,7 @@ clock that:
 
 ## Differential testing against real Home Assistant
 
-`tests/differential/` replays every scenario in `tests/scenarios/` through a real
+`SRC/tests/differential/` replays every scenario in `SRC/tests/scenarios/` through a real
 Home Assistant, running in-process via `pytest-homeassistant-custom-component`
 at the same release the translation is pinned to (**2026.10.4**). The same
 inputs go through the Lean engine, and the two must produce identical:
@@ -128,8 +144,8 @@ the same order either way; only delivery on the bus is deferred.
 The harness can catch subtle differences: changing the engine so a failing
 nested `condition` ends the whole run fails `nested_condition` against real HA.
 
-**Templates** get their own differential test (`tests/differential/test_templates.py`).
-Every case in `tests/templates/*.yaml` is rendered by HA's own
+**Templates** get their own differential test (`SRC/tests/differential/test_templates.py`).
+Every case in `SRC/tests/templates/*.yaml` is rendered by HA's own
 `Template.async_render` (or `condition.async_template`) and by `halean-template`.
 The result type and `repr()` must match, or both must raise. Cases marked
 `unsupported: true` must be rejected by HALean at load time (with
@@ -151,9 +167,9 @@ modules their constants and helpers come from):
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse --branch 2026.10.4 \
-  https://github.com/home-assistant/core upstream/ha-core
+  https://github.com/home-assistant/core SRC/upstream/ha-core
 c=/homeassistant/components
-git -C upstream/ha-core sparse-checkout set --no-cone '/homeassistant/*.py' \
+git -C SRC/upstream/ha-core sparse-checkout set --no-cone '/homeassistant/*.py' \
   /homeassistant/helpers/ /homeassistant/util/ /homeassistant/auth/ /homeassistant/generated/ \
   $c/__init__.py $c/automation/ $c/blueprint/ $c/counter/ $c/device_automation/ \
   $c/device_tracker/ $c/homeassistant/ $c/input_boolean/ $c/input_datetime/ $c/input_number/ \
@@ -172,24 +188,24 @@ Move to a new release only when all three are available for it: the git tag, the
 
 ```bash
 NEW=2026.11.0
-git -C upstream/ha-core fetch --depth 1 --filter=blob:none origin tag $NEW
-git -C upstream/ha-core checkout $NEW
-uv run tools/drift.py check        # lists STALE / MISSING translations, exit 1 if any
+git -C SRC/upstream/ha-core fetch --depth 1 --filter=blob:none origin tag $NEW
+git -C SRC/upstream/ha-core checkout $NEW
+uv run SRC/TOOLS/drift.py check        # lists STALE / MISSING translations, exit 1 if any
 # re-translate the stale ones, re-run tests and proofs, then:
-uv run tools/drift.py update --only 'helpers/script.py::Script.async_run'
-# bump the harness pin in tests/differential/run.py to the version shipping $NEW, then:
-uv run tools/drift.py update       # re-hash everything and record the commit and tag
-uv run tools/drift.py coverage     # upstream functions in tracked files not mapped yet
+uv run SRC/TOOLS/drift.py update --only 'helpers/script.py::Script.async_run'
+# bump the harness pin in SRC/tests/differential/run.py to the version shipping $NEW, then:
+uv run SRC/TOOLS/drift.py update       # re-hash everything and record the commit and tag
+uv run SRC/TOOLS/drift.py coverage     # upstream functions in tracked files not mapped yet
 ```
 
-`uv run tools/drift.py compare --against <dir>/homeassistant` compares the
+`uv run SRC/TOOLS/drift.py compare --against <dir>/homeassistant` compares the
 mapped functions with any other copy of Home Assistant, e.g. a `dev` checkout,
 to see what the next release will change.
 
 An entry is stale when its function changed (`hash`) or when a module-level
 constant, enum member or unmapped helper function it reads changed (`deps`,
 followed transitively and through imports inside `homeassistant/`).
-`uv run tests/drift_deps.py` checks that this catches the two changes the
+`uv run SRC/tests/drift_deps.py` checks that this catches the two changes the
 external review used to show the blind spot of hashing functions alone:
 `MAX_LENGTH_STATE_STATE` 255 → 100 (const.py) and the `_` rules removed from
 the entity-id regex (core.py).
@@ -199,7 +215,7 @@ the entity-id regex (core.py).
 ```bash
 export HA_URL=ws://homeassistant.local:8123/api/websocket
 export HA_TOKEN=<long-lived access token>
-uv run bridge/bridge.py /path/to/automations.yaml --dry-run   # log calls, change nothing
+uv run SRC/bridge/bridge.py /path/to/automations.yaml --dry-run   # log calls, change nothing
 # --status-entity input_text.x shows each run in HA (as in the demo)
 ```
 
@@ -223,8 +239,8 @@ Markdown are skipped.
 1. **test**: the Lean build (engine + all proofs).
 2. **image**: the demo image for linux/amd64 and linux/arm64, each on a native
    runner, pushed by digest only (no tag, so nobody pulls it yet).
-3. **smoke-test**: `demo/make-bundle.sh` builds the release bundle and
-   `demo/smoke-test.sh` runs it like a user would, against the new image and the
+3. **smoke-test**: `SRC/demo/make-bundle.sh` builds the release bundle and
+   `SRC/demo/smoke-test.sh` runs it like a user would, against the new image and the
    pinned HA release, until the engine triggers an automation.
 4. **binaries** (`.github/workflows/binaries.yml`, in parallel with 2–3):
    `halean-automation` and `halean-script` built natively for Windows x64
@@ -238,22 +254,22 @@ Markdown are skipped.
 
 These builds run only after a merge to master. Every push and pull request
 runs `lean_action_ci.yml`: the library and every executable, the axiom audit
-(`tools/Axioms.lean`: every theorem in a `HALean.*` module may use only
+(`SRC/TOOLS/Axioms.lean`: every theorem in a `CODE.*`, `SPEC.*` or `PROOF.*` module may use only
 `propext`, `Quot.sound` and `Classical.choice`, and every module under
-`HALean/` must be imported by `HALean.lean`), the scenario suites, the
+`SRC/LEAN/CODE/HALean/`, `SRC/LEAN/SPEC/` and `SRC/LEAN/PROOF/` must be imported by the library roots), the scenario suites, the
 differential tests against the pinned Home Assistant release, the sun
-comparison with astral, and `drift.py check` (with `tests/drift_deps.py`)
+comparison with astral, and `drift.py check` (with `SRC/tests/drift_deps.py`)
 against a sparse checkout of the pinned tag. The Docker live test is not run
 in CI.
 
-The version is `<major>.<minor>` from `lakefile.toml` plus the workflow run
-number (`0.1.42`). Bump `version` in `lakefile.toml` to start a new line.
+The version is `<major>.<minor>` from `SRC/LEAN/lakefile.toml` plus the workflow run
+number (`0.1.42`). Bump `version` in `SRC/LEAN/lakefile.toml` to start a new line.
 
 To check a bundle locally against an image you built:
 
 ```bash
-docker build -f demo/Dockerfile -t ghcr.io/beneficial-ai-foundation/halean:0.1.0-local .
-demo/make-bundle.sh 0.1.0-local dist && demo/smoke-test.sh dist/halean-demo.tar.gz
+docker build -f SRC/demo/Dockerfile -t ghcr.io/beneficial-ai-foundation/halean:0.1.0-local .
+SRC/demo/make-bundle.sh 0.1.0-local dist && SRC/demo/smoke-test.sh dist/halean-demo.tar.gz
 ```
 
 ## What is translated (upstream commit in `manifest.yaml`)
@@ -266,7 +282,7 @@ demo/make-bundle.sh 0.1.0-local dist && demo/smoke-test.sh dist/halean-demo.tar.
 | Actions | service call (blocking; static names lower-cased as HA does, or templated names; templates in `data`/`data_template` and `target`, or one template for the whole `data` or `target`; the action's own `entity_id`; `response_variable`, where a response that is not a dict fails the step as HA's `async_call` does), `stop` with `response_variable`, `delay` (static or templated), `condition`, `choose`, `if`/`else`, `repeat` count (`int()` of the value, else a template rendered when the step runs)/for_each/while/until with the `repeat` variable (assigning `repeat` inside a loop changes it until the next iteration, as HA's scoped variables do), `variables` (the run's `context` is set over an automation variable of that name), `stop` (+`error`), `event` (templates in `event_data` and the legacy `event_data_template`), `sequence`, `wait_template` (`timeout`, static or templated, `continue_on_timeout`, the `wait` variable; tracked like HA's `async_track_template`), `wait_for_trigger` (any supported trigger, seeing the run's variables; `timeout`, `continue_on_timeout`, `wait.trigger`), `parallel` (branches share variables except `wait`; errors and `stop` are raised once every branch is done), `continue_on_error`, `enabled` on triggers, conditions and actions (`cv.boolean` words and numbers, or a limited template, decided at load: a trigger's sees the static `trigger_variables` and a render error skips it, a condition's or action's sees no variables; a `parallel` branch's templated `enabled` is never rendered and the branch always runs, as in HA) | device actions, `scene` |
 | Run modes | `single`, `restart` (the old runs are stopped, with the scripts they wait for; the new run and its `automation_triggered` come after the other callbacks of the input, as HA awaits the stop), `queued` (FIFO; a released lock wakes the next run after the other callbacks), `parallel`, `max`, conditions checked before admission | `max_exceeded` log levels |
 
-### Templates (`HALean/Template/`)
+### Templates (`SRC/LEAN/CODE/HALean/Template/`)
 
 A Jinja evaluator over Python-faithful values: `{{ 0.1 + 0.2 }}` prints
 `0.30000000000000004`, `round(2.675, 2)` is `2.67`, and `1 == 1.0 == True`. Results
@@ -275,7 +291,7 @@ go through HA's `_parse_result` (`"42"` becomes `42`, `"[1, 2]"` becomes a list,
 
 | Supported | Rejected at load, stays in HA |
 |---|---|
-| `{{ }}`, `{% if/elif/else %}`, `{% for %}` (with `if`, `else` (run unless an iteration reached the end of the body, as Jinja does), `loop.index`/`index0`/`revindex`/`revindex0`/`first`/`last`/`length`/`previtem`/`nextitem`/`depth`/`depth0`/`cycle`, `break`/`continue`), `{% set %}` (incl. tuples), `namespace()`, comments, `-` whitespace control; literals as Jinja's lexer reads them (`0x1F`, `0o17`, `0b101`, `1_000`, `007` and `.5` are syntax errors; string escapes as `unicode-escape` decodes them: `\n`, `\xhh`, `\uhhhh`, `\Uhhhhhhhh`, octal); all operators (Python's float `//` and `%`, signed zeros included; overflow to a float raises), chained comparisons, `x if c else y`, slices; dict displays merge equal keys (`{1: 'a', 1.0: 'b'}` is `{1: 'b'}`); `states(...)`, `states.domain.entity` / `states['...']`, iterating `states` / `states.light` (in HA's insertion order), `range` (`state`, `attributes`, `name`, `domain`, `object_id`, `entity_id`), `is_state`, `state_attr`, `is_state_attr`, `has_value`, `float`, `int`, `bool`, `is_number`, `iif`, `dict`; filters `round`, `default`, `lower`, `upper`, `title`, `capitalize`, `trim`, `replace`, `length`, `first`, `last`, `join`, `list`, `string`, `abs`, `sum`, `map` (filter or `attribute=`), `select`, `reject`, `selectattr`, `rejectattr`, `reverse`; `this` (the automation's own state, as `state.as_dict()`); collections: `sort` (`reverse`, `case_sensitive`, dotted and comma-separated `attribute`), `min`/`max` (filters, and HA's globals over several arguments or one iterable), `unique`, `expand` (groups and zones, in HA's stack order, recording what it read for template triggers); dates and times: `now()`, `utcnow()`, `today_at`, `timedelta`, `as_timestamp`, `as_datetime`, `as_local`, `timestamp_local`/`_utc`/`_custom`, datetime attributes, `strftime`, `replace`, `isoformat`, datetime/timedelta arithmetic, `strptime` (CPython's `_strptime` in the C locale), `as_timedelta`, `relative_time`, `time_since`, `time_until`, `timedelta_string`, the `datetime` test, `last_changed`/`last_updated`, `trigger.now`, `trigger.for`; common tests; str methods `split`, `strip`/`lstrip`/`rstrip`, `replace`, `startswith`/`endswith` (with `start`/`end`), `find`/`rfind`/`index`/`rindex`/`count`, `join`, `lower`/`upper`/`title`/`capitalize`, `isdigit`/`isdecimal`/`isnumeric`/`isalpha`/`isalnum`/`islower`/`isupper` (ASCII text), `isspace`, `isascii` (other str attributes that exist are errors, unknown ones Undefined, as in Jinja); list and tuple `count`/`index`; `dict.keys()`/`values()`/`items()` as views (`dict_keys([...])`); `sum` as Python 3.14 adds (exact ints, compensated float sums, `attribute=`); `int()`/`float()` of text with Unicode spaces and digits of any script, also in `_parse_result`; `repr()` escaping what `str.isprintable()` rejects (Unicode 16 tables from CPython 3.14, `tools/gen_unicode_tables.py`); the `trigger` variable for every supported trigger platform | any other global, filter or test, macros, `include`, `raw` |
+| `{{ }}`, `{% if/elif/else %}`, `{% for %}` (with `if`, `else` (run unless an iteration reached the end of the body, as Jinja does), `loop.index`/`index0`/`revindex`/`revindex0`/`first`/`last`/`length`/`previtem`/`nextitem`/`depth`/`depth0`/`cycle`, `break`/`continue`), `{% set %}` (incl. tuples), `namespace()`, comments, `-` whitespace control; literals as Jinja's lexer reads them (`0x1F`, `0o17`, `0b101`, `1_000`, `007` and `.5` are syntax errors; string escapes as `unicode-escape` decodes them: `\n`, `\xhh`, `\uhhhh`, `\Uhhhhhhhh`, octal); all operators (Python's float `//` and `%`, signed zeros included; overflow to a float raises), chained comparisons, `x if c else y`, slices; dict displays merge equal keys (`{1: 'a', 1.0: 'b'}` is `{1: 'b'}`); `states(...)`, `states.domain.entity` / `states['...']`, iterating `states` / `states.light` (in HA's insertion order), `range` (`state`, `attributes`, `name`, `domain`, `object_id`, `entity_id`), `is_state`, `state_attr`, `is_state_attr`, `has_value`, `float`, `int`, `bool`, `is_number`, `iif`, `dict`; filters `round`, `default`, `lower`, `upper`, `title`, `capitalize`, `trim`, `replace`, `length`, `first`, `last`, `join`, `list`, `string`, `abs`, `sum`, `map` (filter or `attribute=`), `select`, `reject`, `selectattr`, `rejectattr`, `reverse`; `this` (the automation's own state, as `state.as_dict()`); collections: `sort` (`reverse`, `case_sensitive`, dotted and comma-separated `attribute`), `min`/`max` (filters, and HA's globals over several arguments or one iterable), `unique`, `expand` (groups and zones, in HA's stack order, recording what it read for template triggers); dates and times: `now()`, `utcnow()`, `today_at`, `timedelta`, `as_timestamp`, `as_datetime`, `as_local`, `timestamp_local`/`_utc`/`_custom`, datetime attributes, `strftime`, `replace`, `isoformat`, datetime/timedelta arithmetic, `strptime` (CPython's `_strptime` in the C locale), `as_timedelta`, `relative_time`, `time_since`, `time_until`, `timedelta_string`, the `datetime` test, `last_changed`/`last_updated`, `trigger.now`, `trigger.for`; common tests; str methods `split`, `strip`/`lstrip`/`rstrip`, `replace`, `startswith`/`endswith` (with `start`/`end`), `find`/`rfind`/`index`/`rindex`/`count`, `join`, `lower`/`upper`/`title`/`capitalize`, `isdigit`/`isdecimal`/`isnumeric`/`isalpha`/`isalnum`/`islower`/`isupper` (ASCII text), `isspace`, `isascii` (other str attributes that exist are errors, unknown ones Undefined, as in Jinja); list and tuple `count`/`index`; `dict.keys()`/`values()`/`items()` as views (`dict_keys([...])`); `sum` as Python 3.14 adds (exact ints, compensated float sums, `attribute=`); `int()`/`float()` of text with Unicode spaces and digits of any script, also in `_parse_result`; `repr()` escaping what `str.isprintable()` rejects (Unicode 16 tables from CPython 3.14, `SRC/TOOLS/gen_unicode_tables.py`); the `trigger` variable for every supported trigger platform | any other global, filter or test, macros, `include`, `raw` |
 
 Some values are reachable but not modelled yet (`last_reported`, `tzinfo`,
 `strftime('%Z')`, `strptime`'s `%Z`, `%c`/`%x`/`%X`/`%r` and `%O` directives, `%z` offsets with
@@ -302,7 +318,7 @@ that is constant is printed at compile time, so `{{ 'inf' | float }}` works in
 both.
 
 Upstream behaviours the translation keeps exactly, each covered by a scenario
-in `tests/scenarios/`:
+in `SRC/tests/scenarios/`:
 
 * A failing `condition` step ends only the sub-script it's in. Inside
   `choose`/`if`/`repeat`/`sequence`, the outer sequence carries on.
@@ -316,15 +332,15 @@ in `tests/scenarios/`:
   fires on admission, before the run starts.
 * `repeat` aborts after 10,000 iterations.
 
-### State machine (`HALean/Core/StateMachine.lean`)
+### State machine (`SRC/LEAN/CODE/HALean/Core/StateMachine.lean`)
 
 `homeassistant/core.py`'s `State` and `StateMachine` as a pure model:
 `asyncSet : StateMachine → ... → (now : Int) → Except SMError (StateMachine × List SMEvent)`.
 The clock is an argument (microseconds), and so are contexts; a context the
 caller does not pass is a fresh symbolic ULID (`ulid:0`, `ulid:1`, ... in order).
 `halean-core-states` runs it as JSON lines (one operation per line, the result
-plus the events fired). `tests/differential/test_states.py` applies every
-operation sequence in `tests/core/states/*.yaml` to HA's own `hass.states` and to
+plus the events fired). `SRC/tests/differential/test_states.py` applies every
+operation sequence in `SRC/tests/core/states/*.yaml` to HA's own `hass.states` and to
 `halean-core-states`, and compares results and `state_changed`/`state_reported`
 events (type, data, context, time fired, origin, in order) with their Python
 types; HA's random ULIDs are renamed in order of appearance and must encode the
@@ -343,13 +359,13 @@ as `0.0` (Lean's JSON has no negative zero; Python compares them equal). The
 new state and the attributes are read as `json.loads` reads them
 (`parsePyJson`), so `1e+16` stays a float (`str()`: `'1e+16'`) and a state of
 `-0.0` keeps its sign.
-### Service registry (`HALean/Core/ServiceRegistry.lean`)
+### Service registry (`SRC/LEAN/CODE/HALean/Core/ServiceRegistry.lean`)
 
 `hass.services` (`ServiceRegistry` in `homeassistant/core.py`) as a pure model.
 `halean-core-services` takes one operation per JSON line (`register`, `remove`,
 `has`, `supports_response`, `list`, `list_domain`, `call`, each with an explicit
 `now`) and answers with the result or the exception, the events fired and the
-`homeassistant.core` log records (format in `Exe/CoreServices.lean`).
+`homeassistant.core` log records (format in `SRC/LEAN/CODE/Exe/CoreServices.lean`).
 Handlers are specs (return a value, echo the `ServiceCall`, raise an exception)
 and schemas are `probatio` mapping schemas built from a spec, so behaviour is
 observable.
@@ -357,8 +373,8 @@ Exceptions carry the same `error_kind` as the automation protocol's
 `service_result`: `invalid` (`probatio.Invalid`), `ha_error`
 (`HomeAssistantError` and subclasses), `other`.
 
-`tests/differential/test_services.py` runs each case in
-`tests/core/services/*.yaml` on a real `hass.services` (frozen clock) with
+`SRC/tests/differential/test_services.py` runs each case in
+`SRC/tests/core/services/*.yaml` on a real `hass.services` (frozen clock) with
 handlers and schemas built from the same specs, and on `halean-core-services`.
 For every operation it compares the result (`repr()`), the exception (class,
 `str()`, `error_kind`, translation key and placeholders), the events
@@ -367,14 +383,14 @@ data, time fired, context) and warnings/errors logged. Random context ids are
 compared structurally (`new`). Schemas are validated by `probatio`, a
 dependency like Jinja2, so its version is pinned too (`upstream.probatio`,
 0.13.0, checked by `test_probatio_matches_pin`); its translated functions are
-in `manifest.yaml` as `probatio:<file>::<name>`, hashed by `tools/drift.py`
+in `manifest.yaml` as `probatio:<file>::<name>`, hashed by `SRC/TOOLS/drift.py`
 against the same pinned version.
 
-**Schemas** (`HALean/Core/Probatio.lean`, `ConfigValidation.lean`,
-`Schema.lean`). A spec (format in `HALean/Core/ServicesJson.lean`) is turned
-into a real `probatio.Schema` by `tests/differential/schema_spec.py`, with the
+**Schemas** (`SRC/LEAN/CODE/HALean/Core/Probatio.lean`, `ConfigValidation.lean`,
+`Schema.lean`). A spec (format in `SRC/LEAN/CODE/HALean/Core/ServicesJson.lean`) is turned
+into a real `probatio.Schema` by `SRC/tests/differential/schema_spec.py`, with the
 real `config_validation` objects for `cv.*`, and decoded by HALean; both sides
-validate the same data. `tests/core/services/validators.yaml` exercises every
+validate the same data. `SRC/tests/core/services/validators.yaml` exercises every
 validator on accepted, coerced and rejected input (result `repr()`, or the
 exception class and `str()`, including paths such as `light.color.g`,
 `rows[2].z`, `['odd key']['x.y']`, `<group>`). Errors are kept as probatio's
@@ -398,7 +414,7 @@ background calls; the thread-safe wrappers (`register`, `remove`, `call`,
 `services`) and `description_placeholders`; `NaN`/`Infinity` in the input
 JSON.
 
-### Core (`HALean/Core/Hass.lean`)
+### Core (`SRC/LEAN/CODE/HALean/Core/Hass.lean`)
 
 The three core services joined, as `homeassistant.core.HomeAssistant` wires
 them: `Hass` holds the state machine, the bus and the registry, and every
@@ -437,7 +453,7 @@ retrieved` (logger `homeassistant`): at once for a task done during its
 eager start, when its done callback has run otherwise, or, if
 `async_block_till_done`'s `tasks` list holds it, when the next check drops
 that list. The scheduler's theorems (FIFO, `block_till_done` leaves no
-task) are in `HALean/Core/HassSchedProofs.lean`.
+task) are in `SRC/LEAN/PROOF/HALeanProofs/Core/HassSchedProofs.lean`.
 
 `halean-core` takes one operation per JSON line (`set`, `remove`, `get`,
 `fire`, `listen`, `listen_once`, `unsub`, `listeners`, `register`,
@@ -446,8 +462,8 @@ with the clock `now` in µs) and answers
 with the result and one ordered trace: deliveries (`Event.as_dict()`, states
 as `as_dict()`), the outcome of every scripted service call, and the
 `homeassistant.core` and `homeassistant` log records (format in
-`Exe/Core.lean`). `tests/differential/test_core.py` runs each
-case in `tests/core/hass/*.yaml` on a real in-process `hass` (frozen clock;
+`SRC/LEAN/CODE/Exe/Core.lean`). `SRC/tests/differential/test_core.py` runs each
+case in `SRC/tests/core/hass/*.yaml` on a real in-process `hass` (frozen clock;
 `@callback` and `async def` listeners and `async def` handlers built from the
 same scripts; HA's own loop exception handler from `homeassistant.runner`)
 and on `halean-core`, and requires the same result and trace for every
@@ -494,7 +510,7 @@ task's resumption can wait across operations. The ready queue's FIFO order is
 proved for the handles the model creates; I/O, timers and other HA tasks
 that would interleave on a running instance are not modelled.
 
-### Event bus (`HALean/Core/EventBus.lean`)
+### Event bus (`SRC/LEAN/CODE/HALean/Core/EventBus.lean`)
 
 `hass.bus` (`EventBus`, with `Event`/`EventOrigin`/`Context` as far as the bus
 needs them) as a pure model: `step : (now : Nat) → Bus → Op → Bus × Result`.
@@ -505,8 +521,8 @@ receipts, so every ordering decision of the bus can be observed.
 `halean-core-events` takes one operation per JSON line (`listen`,
 `listen_once`, `unsub`, `fire`, `listeners`, each with the clock `now` in µs)
 and answers with the result, the deliveries in order and the errors logged
-(format in `Exe/CoreEvents.lean`). `tests/differential/test_events.py`
-runs each case in `tests/core/events/*.yaml` on HA's own `hass.bus` (frozen
+(format in `SRC/LEAN/CODE/Exe/CoreEvents.lean`). `SRC/tests/differential/test_events.py`
+runs each case in `SRC/tests/core/events/*.yaml` on HA's own `hass.bus` (frozen
 clock, `async_block_till_done()` after every operation) and on
 `halean-core-events`, starting the model from HA's current listener table.
 The two must agree exactly on results, deliveries and the `homeassistant.core`
@@ -523,15 +539,15 @@ Known gaps: the clock is whole microseconds and `time.time()` is
 when the model starts (`init`) receive events but are opaque (they do nothing);
 `drain`'s bound (`_MAX_QUEUED_EVENT_DISPATCHES` rounds) is justified by the
 queue limit but not proved yet.
-### Scripts (`HALean/Script/`)
+### Scripts (`SRC/LEAN/CODE/HALean/Script/`)
 
 `halean-script` runs the scripts of a `scripts.yaml` (`object_id: config`)
 as `script.<object_id>` entities, with the automation engine's executor: a
 script entity is an `Automation` without triggers, and
-`HALean/Script/Entity.lean` plans what each `script.*` service does, which
+`SRC/LEAN/CODE/HALean/Script/Entity.lean` plans what each `script.*` service does, which
 the engine carries out (`startScript`, `callLocal`, `stopRun` in
 `Engine.lean`). Inputs are `init` (scripts as ordered `[object_id, config]`
-pairs, `bridge/protocol.py` `protocol_scripts`), `call` (a blocking call of
+pairs, `SRC/bridge/protocol.py` `protocol_scripts`), `call` (a blocking call of
 `script.<service>`, answered by `call_done`), `reload`, and the engine's
 `state_changed` / `event` / `tick` / `service_result`. Script entity states
 come out as `set_state`.
@@ -540,9 +556,9 @@ come out as `set_state`.
 |---|---|
 | `sequence` with every action automations support (a `restart` script's new run starts once the old runs are stopped, after the other callbacks of the input; `script.turn_on` returns before it starts); `alias`, `icon` (an attribute), `description`, `fields` (metadata only: HA does not apply `default`s either), `variables` (rendered at each start on top of the run variables, which win; they see `this`), `mode`/`max`, `max_exceeded` (only logs); `this` (`state.as_dict()` before the run starts) and `context` (a `Context` whose ids are render errors; it equals itself, as `Context.__eq__` compares ids, and no other value); calling `script.<object_id>` (blocking, the call data are the run variables, a target is merged in as HA's schema leaves it; `stop` + `response_variable` is the response, `{}` when falsy, an error for a caller asking for a response when it is not a dict); `script.turn_on` (starts the script, which runs up to its first wait before the call returns; `variables`), `script.turn_off`, `script.toggle` (targets by `entity_id`, `all`, `none`); scripts calling scripts, with the recursion guard (`script_stack`) for `restart`/`queued` scripts; the entity's state (`on` while it has runs) and attributes `last_triggered`, `mode`, `current`, `max`, `icon`, `friendly_name`; `script_started` events; errors of the called script raised in the caller's step (`continue_on_error` by kind), `stop` with `error: true` swallowed by the called script; stopping a run (`turn_off`, `restart`, reload) stops the scripts it waits for, and its caller gets `None` when it was stopped in a top-level delay, wait or `parallel` step and `CancelledError` elsewhere; a cancellation reaching a `parallel` branch ends only that branch; reload (unchanged scripts keep running, changed and removed ones are stopped, removed ones become `unavailable`, `last_triggered` is restored) | invalid configs (HA would make them unavailable entities), blueprints, `script.reload` actions, device/area/floor/label targets of `turn_on`/`turn_off`/`toggle`, `wait_template`/`wait_for_trigger` that mention script entities, the `trigger` condition, `last_action`, `last_triggered` other than `this.attributes.last_triggered`, templates using names that are not the script's fields or variables, a variable an action defines, or a variable another script passes when calling it |
 
-Every scenario in `tests/script_scenarios/` (except `unsupported.yaml`)
+Every scenario in `SRC/tests/script_scenarios/` (except `unsupported.yaml`)
 also runs through HA's own `script` integration
-(`tests/differential/test_scripts.py`), which must give the same service
+(`SRC/tests/differential/test_scripts.py`), which must give the same service
 calls, events, call outcomes and script entity states after every step.
 Known gaps:
 
@@ -564,7 +580,7 @@ Known gaps:
 * Field selectors are not validated. Reload compares configs as sent, so
   reordering a script's `variables` counts as a change (HA compares dicts).
 
-### Helpers (`HALean/Helpers/`)
+### Helpers (`SRC/LEAN/CODE/HALean/Helpers/`)
 
 `input_boolean`, `input_number`, `input_select`, `input_text`, `counter` and
 `timer`, translated as pure state machines driven by their services. Each
@@ -597,13 +613,13 @@ convert").
 | `input_boolean` | `name`, `initial`, `icon`; `turn_on`, `turn_off`, `toggle`; restore (`on` when no `initial`) | storage (UI) helpers, `reload` |
 | `input_number` | `min`, `max`, `initial`, `step`, `mode`, `unit_of_measurement`, `icon`, `name` (`_cv_input_number`); `set_value` (`probatio.Invalid` outside the range), `increment`, `decrement` (Python's `min`/`max`, float arithmetic); the state as HA formats floats; restore (`float()` of the last state, within the range, else `min`) | storage helpers, `reload` |
 | `input_select` | `options` (duplicates removed with a warning), `initial` (checked before), `icon`, `name`; `select_option` (`HomeAssistantError`), `select_first`/`last`, `select_next`/`previous` with `cycle`, `set_options` (duplicates refused; a lost current option falls back to the first, with a warning); restore | storage helpers, `reload` |
-| `input_text` | `min`, `max`, `initial`, `pattern`, `mode`, `unit_of_measurement`, `icon`, `name` (`_cv_input_text`); `set_value` (wrong length: a warning, nothing written; a value not matching the pattern is stored, then the write raises `ValueError` and the state machine keeps the old state); an `initial` that does not match: the entity is not added; restore | patterns outside the regex subset of `HALean/Helpers/Pattern.lean` (lazy quantifiers, lookarounds, flags, backreferences, `\b`, ...); non-ASCII values against `\d \w \s`; storage helpers, `reload` |
+| `input_text` | `min`, `max`, `initial`, `pattern`, `mode`, `unit_of_measurement`, `icon`, `name` (`_cv_input_text`); `set_value` (wrong length: a warning, nothing written; a value not matching the pattern is stored, then the write raises `ValueError` and the state machine keeps the old state); an `initial` that does not match: the entity is not added; restore | patterns outside the regex subset of `SRC/LEAN/CODE/HALean/Helpers/Pattern.lean` (lazy quantifiers, lookarounds, flags, backreferences, `\b`, ...); non-ASCII values against `\d \w \s`; storage helpers, `reload` |
 | `counter` | `initial`, `minimum`, `maximum`, `step` (0 allowed), `restore`, `icon`, `name`; `increment`, `decrement`, `reset` (clamped), `set_value` (`ValueError` above/below the bounds or off-step, `ZeroDivisionError` for step 0); restore (`int()` of the last state, clamped) | a last state `int()` cannot read (HA fails to add the entity); storage helpers |
 | `timer` | `duration` (every `cv.time_period` form; it goes through `_format_timedelta` and back, so `-0:00:05` becomes minus 1 h 59 min 55 s, as upstream), `restore`, `icon`, `name`; `start` (with `duration`; restart/resume), `pause`, `cancel`, `finish`, `change` (its three errors); `timer.started/restarted/paused/cancelled/finished/changed` events; attributes `duration`, `remaining`, `finishes_at`, `last_transition`, `restore`; the scheduled finish at the first clock at or after `finishes_at` (and right after a call that leaves it in the past) | restoring a paused or active timer; `reload` |
 
 `halean-helpers` speaks JSON lines (`setup`, `call`, `tick`, see
-`Exe/Helpers.lean`). `tests/differential/test_helpers.py` runs every case of
-`tests/helpers/*.yaml` on a real HA (the integrations set up from YAML by
+`SRC/LEAN/CODE/Exe/Helpers.lean`). `SRC/tests/differential/test_helpers.py` runs every case of
+`SRC/tests/helpers/*.yaml` on a real HA (the integrations set up from YAML by
 `async_setup_component`, `mock_restore_cache` for restores, a frozen clock)
 and on `halean-helpers`, and requires after each step the same config errors
 (`str()` of `CONFIG_SCHEMA`'s error), call errors (class and message),
@@ -623,10 +639,10 @@ Known gaps:
 * Device, area, floor and label targets are refused (no registries).
 * `input_datetime`, `group` and `schedule` are not translated yet.
 
-## Proved so far (`HALean/Automation/Proofs.lean`)
+## Proved so far (`SRC/LEAN/PROOF/HALeanProofs/Automation/Proofs.lean`)
 
 All theorems use only Lean's standard axioms (`propext`, `Quot.sound`,
-`Classical.choice`), checked in CI by `tools/Axioms.lean`. In `manifest.yaml`
+`Classical.choice`), checked in CI by `SRC/TOOLS/Axioms.lean`. In `manifest.yaml`
 an entry is `proven` only when a theorem characterises what the function
 returns (PROPERTIES.md, "Functions proved to compute what upstream
 computes"); entries with property theorems about them are `translated`, and
@@ -640,44 +656,44 @@ never takes it above `max`; the engine-wide statement is
 `EngineBound.runs_bounded`: from `init` with `max ≥ 1` and no script
 entities, after any inputs, a queued/parallel automation has at most `max`
 live runs, and `max` is decoded as HA's `Coerce(int), Range(min=2)` does),
-`queued_waits`, `templateCond_static`. `HALean/Automation/ConditionSpec.lean`
+`queued_waits`, `templateCond_static`. `SRC/LEAN/PROOF/HALeanProofs/Automation/ConditionSpec.lean`
 characterises the outcome of `and`/`or`/`not` (`evalAnd_true_iff`,
 `evalAnd_false_iff`, ...), the automation's condition check and
 `_test_conditions` exactly, in terms of the conditions' own outcomes. About
 whole runs of `Engine.step` there is the run bound and a few facts about
 `init` (`EngineSpec3`, `EngineSpec4`); what a run does is tested, not proved.
 
-`HALean/Core/StateSpec.lean` (functions proved to compute what upstream
+`SRC/LEAN/PROOF/HALeanProofs/Core/StateSpec.lean` (functions proved to compute what upstream
 computes, see PROPERTIES.md): `validEntityId_iff`, `validDomain_iff`
 (each accepts exactly the strings its regex matches), `splitEntityId_some`
 (`str.partition(".")` with both sides non-empty).
-`HALean/Template/PyIntSpec.lean`: `parseIntChars_iff` (Python's `int(str)` on
+`SRC/LEAN/PROOF/HALeanProofs/Template/PyIntSpec.lean`: `parseIntChars_iff` (Python's `int(str)` on
 ASCII text is exactly its grammar; non-ASCII text is refused with an error).
-`HALean/Template/ParseTimeSpec.lean`: `parseTimeSeconds_iff` (`parse_time`, which
+`SRC/LEAN/PROOF/HALeanProofs/Template/ParseTimeSpec.lean`: `parseTimeSeconds_iff` (`parse_time`, which
 `cv.time` uses, built on that `int()`).
-`HALean/Template/SyntaxSpec.lean`: `isTemplateString_iff` (`is_template_string`).
-`HALean/Template/CvBooleanSpec.lean`: `cvBooleanText_iff` (`cv.boolean` on strings).
-`HALean/Automation/SlugifySpec.lean`: `slugify_fixed_iff` (what `cv.slug` accepts),
+`SRC/LEAN/PROOF/HALeanProofs/Template/SyntaxSpec.lean`: `isTemplateString_iff` (`is_template_string`).
+`SRC/LEAN/PROOF/HALeanProofs/Template/CvBooleanSpec.lean`: `cvBooleanText_iff` (`cv.boolean` on strings).
+`SRC/LEAN/PROOF/HALeanProofs/Automation/SlugifySpec.lean`: `slugify_fixed_iff` (what `cv.slug` accepts),
 `slugifyChars_valid` (every non-empty `util.slugify` result is a valid slug).
 
-`HALean/Template/Proofs.lean`: `render_static` (static templates are never
+`SRC/LEAN/PROOF/HALeanProofs/Template/Proofs.lean`: `render_static` (static templates are never
 evaluated), `resultAsBoolean_none`, `cvBoolean_bool`, `iif_none`, `iif_truthy`.
 
-`HALean/Core/Proofs.lean` (state machine): `set_same_only_reports` (same state
+`SRC/LEAN/PROOF/HALeanProofs/Core/Proofs.lean` (state machine): `set_same_only_reports` (same state
 and attributes: only `last_reported` changes, only `state_reported` fires),
 `set_same_state_keeps_last_changed`, `set_frame` (a set touches no other
 entity), `set_keys` / `remove_keys` / `mem_domainEntityIds` (the ids of a
 domain are exactly those set and not removed since), `remove_then_get_none`,
 `reserve_then_unavailable`.
 
-`HALean/Core/ServiceRegistryProofs.lean`: `has_after_register` (registration is
+`SRC/LEAN/PROOF/HALeanProofs/Core/ServiceRegistryProofs.lean`: `has_after_register` (registration is
 case-insensitive), `has_after_remove` and `call_after_remove_not_found` (after
 `async_remove`, `has_service` is false and a call raises `ServiceNotFound`),
 `call_none_return_response_errors`, `call_only_needs_return_response`,
 `call_return_response_needs_blocking`; `wf_register`/`wf_remove` (keys stay
 lowercase).
 
-`HALean/Core/ProbatioProofs.lean` (schemas): `checkIn_ok_iff` / `checkNotIn_ok_iff`
+`SRC/LEAN/PROOF/HALeanProofs/Core/ProbatioProofs.lean` (schemas): `checkIn_ok_iff` / `checkNotIn_ok_iff`
 (`In` accepts exactly the members of its container, under Python `==`, and
 returns the value unchanged; `NotIn` exactly the non-members),
 `checkRange_ok` / `checkRange_min` / `checkRange_max` / `checkRange_not_number`
@@ -686,7 +702,7 @@ numbers within its bounds, unchanged, and never a string, `None`, list or
 dict; probatio compares any bounds, so `Range(min="a")` accepts `"b"`), `ensureList_is_list` / `ensureList_list`,
 `checkCoerce_int` (`Coerce(int)` only produces ints), `checkPort_range`.
 
-`HALean/Core/EventBusProofs.lean` (event bus): `once_at_most_once` (over any
+`SRC/LEAN/PROOF/HALeanProofs/Core/EventBusProofs.lean` (event bus): `once_at_most_once` (over any
 sequence of operations, with any listener reactions, a `listen_once` listener
 is delivered at most once), `gone_silent` (a listener that is out of the table
 never receives anything again), `reachable_wf` (every bus reachable from
@@ -694,7 +710,7 @@ never receives anything again), `reachable_wf` (every bus reachable from
 reachable bus, unsubscribing takes the listener out of the table, and it
 receives nothing over any later operations), `snapshot_match_all` / `snapshot_excluded` (a dispatch iterates over the
 event type's listeners, then the `MATCH_ALL` ones unless the type is excluded).
-`HALean/Core/HassProofs.lean` (joined core): `quiet` (while the bus is
+`SRC/LEAN/PROOF/HALeanProofs/Core/HassProofs.lean` (joined core): `quiet` (while the bus is
 dispatching, no script delivers anything: firing, setting or removing states,
 calling services whose handlers do all of this again, registering services;
 everything is queued and no `listen_once` listener is used up),
@@ -703,7 +719,7 @@ snapshot listeners that pass their filter, once each, in order, whatever their
 scripts do), `fireInternal_first` / `set_delivers_first` (when nothing is
 dispatching, a successful `async_set`'s `state_changed` reaches exactly those
 listeners before anything else is delivered).
-`HALean/Script/Proofs.lean`: `callResponse_no_response`, `callResponse_dict`
+`SRC/LEAN/PROOF/HALeanProofs/Script/Proofs.lean`: `callResponse_no_response`, `callResponse_dict`
 (a caller asking for a response gets a dict or an error), `entityState_on`,
 `stopped_nested_cancels`, `supportsMax_iff`.
 
@@ -724,7 +740,7 @@ listeners before anything else is delivered).
   `partial`, so the proofs are about the leaf validators, not whole schemas.
 * Lean's JSON objects are sorted by key. Where HA depends on the written
   order (`variables`), the shell sends ordered `[key, value]` lists
-  (`bridge/protocol.py`). Elsewhere a dict that arrives as JSON (event data,
+  (`SRC/bridge/protocol.py`). Elsewhere a dict that arrives as JSON (event data,
   attributes, variables passed to the template test driver) has its keys
   sorted, not in arrival order: printing it (`{{ trigger.event.data }}`),
   iterating it or `| list` follow the sorted order. Dicts a template builds
@@ -770,7 +786,7 @@ listeners before anything else is delivered).
   scheduling does.
 * A `sun` trigger fires at the first whole-second tick at or after the
   event (HA's timer fires at the exact microsecond). The event times
-  themselves match astral to the microsecond (`tests/sun/compare.py`).
+  themselves match astral to the microsecond (`SRC/tests/sun/compare.py`).
   Only the current UTC offset is known, so near a DST change the local date
   used to look up the next event can differ from HA's.
 * `STEP_FUEL` (1M steps per drive) is a safety net HA doesn't have. HA would
@@ -823,7 +839,7 @@ listeners before anything else is delivered).
   WebSocket API can only send one in (`webhook/handle`), not report them, so
   the bridge cannot feed `webhook` triggers. It warns about automations that
   have one; keep those in HA. A shell that receives the requests itself can
-  send the protocol's `webhook` input (`bridge/protocol.py` `webhook_input`
+  send the protocol's `webhook` input (`SRC/bridge/protocol.py` `webhook_input`
   turns a raw request into it the way aiohttp parses it; multipart bodies are
   not supported, and the query is split with `urllib.parse.parse_qsl`, which
   agrees with yarl on ordinary query strings).
@@ -862,7 +878,7 @@ What is still missing, roughly in order of value:
      event's context (user, parent).
 2. **HA's helper entities as state machines.** `input_boolean`,
    `input_number`, `input_select`, `input_text`, `counter` and `timer` are
-   translated (`HALean/Helpers/`, above). Left: connecting them to the engine
+   translated (`SRC/LEAN/CODE/HALean/Helpers/`, above). Left: connecting them to the engine
    (route the engine's calls of their services to `Helpers.call`, and feed the
    writes and `timer.*` events back as the engine's `state_changed` / `event`
    inputs, the way script entities are run in `Engine.lean`), so that an
@@ -888,7 +904,7 @@ Properties worth proving or model-checking are collected in
    subset plus random event sequences) to cover far more paths than hand-written ones.
 2. Run-level properties: a `queued` automation runs in arrival order. (The run loop is
    total, and the run bound is proved: `runs_bounded` in
-   `HALean/Automation/EngineBound.lean`.)
+   `SRC/LEAN/PROOF/HALeanProofs/Automation/EngineBound.lean`.)
 3. User-level properties over a whole `automations.yaml`: conflicting commands to the
    same entity, and trigger loops (an action that re-triggers itself).
 4. Widen the subset: the other sun events and conditions (dawn, dusk, elevation).

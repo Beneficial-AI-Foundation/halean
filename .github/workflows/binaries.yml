@@ -40,17 +40,18 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           auto-config: false
+          lake-package-directory: SRC/LEAN
           build: true
           build-args: halean-automation halean-script
           use-mathlib-cache: false
       - name: Strip debug symbols (~30% smaller; the tests below run the stripped files)
         if: runner.os != 'Windows'
-        run: strip .lake/build/bin/halean-automation .lake/build/bin/halean-script
+        run: strip SRC/LEAN/.lake/build/bin/halean-automation SRC/LEAN/.lake/build/bin/halean-script
       - uses: astral-sh/setup-uv@v10.4.0
       - name: Test the built executables
         run: |
-          uv run tests/run_scenarios.py
-          uv run tests/run_script_scenarios.py
+          uv run SRC/tests/run_scenarios.py
+          uv run SRC/tests/run_script_scenarios.py
       - name: Package
         env:
           VERSION: ${{ inputs.version || 'dev' }}
@@ -59,8 +60,8 @@ jobs:
           ext=""; [[ "$TARGET" == windows-* ]] && ext=".exe"
           name="halean-$VERSION-$TARGET"
           mkdir -p "pkg/$name/bin" "pkg/$name/bridge" dist
-          cp ".lake/build/bin/halean-automation$ext" ".lake/build/bin/halean-script$ext" "pkg/$name/bin/"
-          cp bridge/bridge.py bridge/protocol.py "pkg/$name/bridge/"
+          cp "SRC/LEAN/.lake/build/bin/halean-automation$ext" "SRC/LEAN/.lake/build/bin/halean-script$ext" "pkg/$name/bin/"
+          cp SRC/bridge/bridge.py SRC/bridge/protocol.py "pkg/$name/bridge/"
           cat > "pkg/$name/README.txt" <<EOF
           HALean $VERSION ($TARGET)
 

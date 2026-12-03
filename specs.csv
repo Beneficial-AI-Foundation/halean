@@ -1,0 +1,67 @@
+Folder,Topic,Specification description,Lean name
+Security,,,
+,Input validation,,
+,,"A service-call field checked with ""must be one of these values"" is accepted exactly when its value equals one of the listed values (using Python's equality, so `True` counts as a member of `[1]`), and it is passed on unchanged. A field checked with ""must not be one of these values"" is accepted exactly when it equals none of them, and is also passed on unchanged.",HALeanProofs.schema_in_not_in_exact
+,,"A service-call field checked against a numeric range (with at least one bound) is accepted only if it is a number within every bound that is set, inclusive or exclusive as configured, and it is then passed on unchanged. A value that is not a number is always refused with the error ""invalid value or type"".",HALeanProofs.schema_range_enforced
+,,"When a service-call field must be converted to a whole number, every value it accepts comes out as a whole number.",HALeanProofs.schema_coerce_int_gives_int
+,,A field checked as a network port is accepted only as a whole number from 1 to 65535.,HALeanProofs.schema_port_range
+,,"The ""make it a list"" step of a service-call schema always produces a list, whatever value it is given.",HALeanProofs.schema_ensure_list
+Privacy,,,
+Stability,,,
+,Run limits,,
+,,"Whatever happens (any sequence of state changes, events, clock ticks, service results and reloads of the automations), an automation set to `single` or `restart` mode never has more than one run going, and one set to `queued` or `parallel` mode never has more runs than its `max` setting, provided every automation loaded has a `max` of at least 1. A run counts while it is running or waiting in the queue; branches inside a `parallel` action are not counted.",HALeanProofs.runs_bounded
+,,"For an automation that is not in `restart` mode, whose `max` is at least 1 and which has at most `max` runs, whenever the run-mode decision starts or queues one more run, the number of runs stays within `max`. (This is about the single admission decision; the engine-wide bound is `runs_bounded`.)",HALeanProofs.admit_bounded
+Correctness,,,
+,Run modes,,
+,,An automation in `single` mode starts a new run exactly when none of its runs is in progress.,HALeanProofs.single_exclusive
+,,An automation in `restart` mode never refuses a trigger.,HALeanProofs.restart_never_rejects
+,,"An automation in `queued` mode that has runs in progress, but not exactly `max` of them, puts a new trigger in the queue instead of running it at the same time.",HALeanProofs.queued_waits
+,Conditions,,
+,,"An `or` condition (given the errors collected so far) is true exactly when one of its conditions is true; it is false exactly when no error was collected and none of its conditions is true or fails; it never comes out as ""disabled"".",HALeanProofs.condition_or_exact
+,,A `not` condition gives exactly the opposite of an `or` of the same conditions (an error stays an error).,HALeanProofs.condition_not_is_negated_or
+,,"An empty `and` is true and an empty `or` is false. A disabled condition gives ""no result"" (Home Assistant's `None`), which `not` treats as false, so `not` of a disabled condition is true, while an `and` of only disabled conditions is true.",HALeanProofs.condition_edge_cases
+,,An automation's conditions pass exactly when none of them is false and none of them fails with an error.,HALeanProofs.automation_conditions_exact
+,,"A script's list of conditions passes exactly when none of them is false or fails, and it comes out false exactly when some condition is false and all the conditions before it passed.",HALeanProofs.script_conditions_exact
+,Triggers,,
+,,"In a state trigger, `not_to` (or `not_from`) with a list of states matches exactly the states that `to` (or `from`) with the same list does not match, and a trigger with neither `from` nor `to` matches every state.",HALeanProofs.state_match_from_to
+,Templates,,
+,,"A template condition whose text contains no template code (for example `value_template: ""true""`) is decided by its text alone: it is true exactly when the text, ignoring upper/lower case, is ""true"".",HALeanProofs.templateCond_static
+,Helpers,,
+,,"For an on/off helper (`input_boolean`): toggling twice gives back the same helper, and toggling always changes its state; turning it on (or off) twice is the same as once, and afterwards its state is `on` (or `off`).",HALeanProofs.input_boolean_services
+,,"For a number helper (`input_number`): after a successful `set_value`, `increment` or `decrement`, the value is not below the minimum and not above the maximum, and the settings are unchanged. A `set_value` below the minimum or above the maximum is refused with an `Invalid` error. (A value that is not a number, NaN, is neither below nor above, as in Home Assistant.)",HALeanProofs.input_number_stays_in_range
+,,"For a selection helper (`input_select`): after a successful `select_option`, `select_first`/`select_last` or `select_next`/`select_previous`, the current option is one of the options, which are unchanged. After a successful `set_options` with a non-empty list, the current option is one of the new options.",HALeanProofs.input_select_keeps_valid_option
+,,"A selection helper created from settings with at least one option, and an initial option (if any) among them, starts with its current option among the options, whether or not a previous state is restored. Whenever the current option is among the options, the helper's state is that option, never `unknown`.",HALeanProofs.input_select_create_valid
+,,"For a counter helper whose minimum is not above its maximum: `increment`, `decrement` and `reset` leave the value within the bounds that are set. A successful `set_value` (whatever the bounds) stores exactly the requested value, which is within the bounds, and leaves the settings unchanged. (A new counter may start outside its bounds, as in Home Assistant.)",HALeanProofs.counter_stays_in_bounds
+,,"Cancelling or finishing a timer leaves it idle, with nothing scheduled, no remaining time and no end time, set back to its configured duration, and its callback is never due.",HALeanProofs.timer_idle_after_cancel
+,Entity ids,,
+,,"An entity id (such as `light.kitchen`) is accepted exactly when it matches Home Assistant's pattern: a domain and an object id separated by a dot, each made of lower-case letters a-z, digits 0-9 and underscores, not starting or ending with an underscore, with no double underscore after the first character; one final line break is allowed, as in Python.",HALeanProofs.validEntityId_iff
+,,"A domain (such as `light`) is accepted exactly when it matches Home Assistant's pattern: lower-case letters a-z, digits 0-9 and underscores, not starting or ending with an underscore, with no double underscore after the first character; one final line break is allowed, as in Python.",HALeanProofs.validDomain_iff
+,,"Splitting an entity id gives the domain and the object id exactly when the id is the domain, a dot and the object id, the domain contains no dot, and neither part is empty.",HALeanProofs.splitEntityId_some
+,Text parsing,,
+,,"Reading a time of day such as `07:30` or `07:30:15` (plain ASCII text) gives the same result as Home Assistant's `parse_time`: the text is split at colons, the first two or three parts are read as whole numbers as Python does, hours must be 0-23 and minutes and seconds 0-59; the result is the number of seconds after midnight.",HALeanProofs.parseTimeSeconds_iff
+,,"A text is treated as a template exactly when Home Assistant would: it contains `{%`, `{{` or `{#`.",HALeanProofs.isTemplateString_iff
+,,"Reading yes/no from plain (ASCII) text gives the same result as Home Assistant: ignoring upper/lower case and surrounding spaces, `1`, `true`, `yes`, `on` and `enable` mean yes, `0`, `false`, `no`, `off` and `disable` mean no, and any other text is refused.",HALeanProofs.cvBooleanText_iff
+,,"For a text the slug conversion can handle, the conversion leaves it unchanged exactly when it is empty or already a valid slug: lower-case letters a-z, digits and underscores, not starting or ending with an underscore and with no double underscore. This is what Home Assistant's `cv.slug` accepts.",HALeanProofs.slugify_fixed_iff
+,State machine,,
+,,"Setting an entity to the state and attributes it already has (without forcing an update) changes nothing except its ""last reported"" time, and the only event fired is `state_reported`.",HALeanProofs.set_same_only_reports
+,,"Setting an entity to the state it already has never moves its ""last changed"" time, whatever happens to its attributes.",HALeanProofs.set_same_state_keeps_last_changed
+,,Successfully setting the state of one entity stores that entity and leaves every other entity unchanged.,HALeanProofs.set_frame
+,,"After successfully setting an entity, the known entity ids are the previous ones plus that id. After successfully removing an entity, they are the previous ones minus that id (in lower case).",HALeanProofs.entity_ids_set_and_removed
+,,"The list of entity ids of a domain contains exactly the stored entities of that domain, in the order they were added, each paired with its stored state.",HALeanProofs.domain_entity_ids_exact
+,,"After an entity (given in lower case) is successfully removed, looking it up finds nothing.",HALeanProofs.remove_then_get_none
+,,"After an entity id (lower-case ASCII) is successfully reserved, it is reported as not available.",HALeanProofs.reserve_then_unavailable
+,Service registry,,
+,,"Service names are not case-sensitive: after registering a service (for example `Light.Turn_On`), the registry reports that it has the service under every spelling with the same lower-case form.",HALeanProofs.has_after_register
+,,"After a service is removed, the registry reports that it does not have it under any spelling, and (for a registry whose names are all lower case) calling it fails with ""service not found"", fires no event and logs nothing.",HALeanProofs.service_removed
+,,"For a registry whose names are all lower case, calling a registered service is refused with a validation error, before any schema check, event or handler, when the caller asks for a response without waiting for the call to finish, when it asks for a response from a service that gives none, or when it does not ask for a response from a service that only works with one.",HALeanProofs.service_return_response_rules
+,Event bus,,
+,,"Starting from a new event bus, after any sequence of operations, every listener registered to run only once has received at most one event, even when it is removed during delivery, fires its own event type again, or listens to all events.",HALeanProofs.once_at_most_once
+,,"Starting from a new event bus, once a listener has been unsubscribed, it receives nothing more and stays out of the listener table, whatever operations follow.",HALeanProofs.unsub_silent
+,,"Running the remove callback of a listener whose number was already handed out, which is stored at most once and only under its own event type, in a table without repeated event types, takes it out of the table for good.",HALeanProofs.unsub_gone
+,,"Delivering an event goes through the listeners of its type and then the listeners of all events, except for the event types Home Assistant excludes from ""all events"" (`homeassistant_close`, `state_reported`), which go only to the listeners of their type.",HALeanProofs.snapshot_match_all
+,Event delivery,,
+,,"When no delivery is in progress, a successful state write first delivers its `state_changed` (or `state_reported`) event to every listener present that should get it, exactly once, before anything those listeners cause, as long as the core does not reject the operation.",HALeanProofs.set_delivers_first
+,Scheduler,,
+,,"When the event loop runs the next piece of ready work, the work already waiting behind it stays in front of everything it adds, so work resumed earlier runs before work queued later.",HALeanProofs.runHandle_fifo
+,,"When the main task resumes, the work already waiting in the event loop's queue stays in front of everything it adds.",HALeanProofs.resume_main_fifo
+,,"When waiting for all work to finish (`async_block_till_done`) returns successfully, no task is left in Home Assistant's set of pending tasks.",HALeanProofs.blockTillDone_no_tasks

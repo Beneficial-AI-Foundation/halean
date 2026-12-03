@@ -5,7 +5,7 @@
 #   binaries (Windows, macOS, Linux; binaries.yml) ----^
 #
 # Version: <major.minor from lakefile.toml>.<run number>, e.g. 0.1.42.
-# Bump `version` in lakefile.toml to start a new minor/major line.
+# Bump `version` in SRC/LEAN/lakefile.toml to start a new minor/major line.
 #
 # Publishes ghcr.io/beneficial-ai-foundation/halean:{0.1.42,0.1,latest}
 # and a GitHub release v0.1.42 with the demo bundle (halean-demo.tar.gz),
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v7
       - id: v
         run: |
-          lake=$(sed -n 's/^version = "\(.*\)"/\1/p' lakefile.toml)
+          lake=$(sed -n 's/^version = "\(.*\)"/\1/p' SRC/LEAN/lakefile.toml)
           minor="${lake%.*}"
           echo "minor=$minor" >> "$GITHUB_OUTPUT"
           echo "version=$minor.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
@@ -48,6 +48,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: SRC/LEAN
 
   image:
     needs: [version, test]
@@ -77,7 +79,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: demo/Dockerfile
+          file: SRC/demo/Dockerfile
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
@@ -124,8 +126,8 @@ jobs:
           digest=$(ls digests)
           docker pull "$IMAGE@sha256:$digest"
           docker tag "$IMAGE@sha256:$digest" "$IMAGE:$VERSION"
-          demo/make-bundle.sh "$VERSION" dist
-          demo/smoke-test.sh dist/halean-demo.tar.gz
+          SRC/demo/make-bundle.sh "$VERSION" dist
+          SRC/demo/smoke-test.sh dist/halean-demo.tar.gz
 
   publish:
     needs: [version, smoke-test, binaries]
@@ -166,7 +168,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          demo/make-bundle.sh "$VERSION" dist
+          SRC/demo/make-bundle.sh "$VERSION" dist
           (cd dist && sha256sum -- * > SHA256SUMS)
           tag="v$VERSION"
           cat > notes.md <<EOF
