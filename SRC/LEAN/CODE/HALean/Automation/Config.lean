@@ -332,13 +332,22 @@ def bound? (j : Json) (k : String) : D (Option Bound) :=
               else throw s!"invalid {k}: {s}"
   | some v => throw s!"invalid {k}: {v.compress}"
 
+/-- A `before`/`after` text: a time of day, or an entity id (it contains a dot). -/
+def timeBoundStr (k : String) (s : String) : D (Option TimeBound) :=
+  match Template.parseTimeSeconds s with
+  | some sec => pure (some (.fixed (sec * 1000000)))
+  | none => if s.contains '.' then pure (some (.entity s))
+            else throw s!"invalid {k}: {s}"
+
+/-- `before` / `after` of a time condition: absent is no bound; a value that is not text is
+refused (the schema is `vol.Any(vol.All(str, entity), cv.time)`; an unquoted `22:00:00` that
+YAML read as the number 79200 is an error, never "no bound"). -/
 def timeBound? (j : Json) (k : String) : D (Option TimeBound) :=
-  match str? j k with
+  match field? j k with
   | none => pure none
-  | some s => match Template.parseTimeSeconds s with
-    | some sec => pure (some (.fixed (sec * 1000000)))
-    | none => if s.contains '.' then pure (some (.entity s))
-              else throw s!"invalid {k}: {s}"
+  | some v => match v.getStr? with
+    | .ok s => timeBoundStr k s
+    | .error _ => throw s!"invalid {k}: {v.compress}"
 
 def weekday? (j : Json) : D (Option (List String)) :=
   match field? j "weekday" with
@@ -1091,9 +1100,19 @@ def compEntityIds (v : Json) : D Json := do
     if !Template.validEntityId e then throw s!"Entity ID {e} is an invalid entity ID"
   return .arr (ids.map Json.str).toArray
 
+/-- A boolean key read as `cv.boolean` reads it (`continue_on_error`, a `stop` action's `error`):
+absent is `false`; `true`, a non-zero number or a yes word is `true`; `false`, zero or a no word is
+`false`; anything else is refused. -/
+def cvBoolField (j : Json) (k : String) : D Bool :=
+  match field? j k with
+  | none => pure false
+  | some v => match Template.cvBoolean (Template.Value.ofJson v) with
+    | some b => pure b
+    | none => throw s!"invalid boolean value {v.compress} at '{k}'"
+
 partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Option Action) := do
   if !(← isEnabled j) then return none
-  let coe := match field? j "continue_on_error" with | some (.bool true) => true | _ => false
+  let coe ← cvBoolField j "continue_on_error"
   let wrap (a : Action) : Option Action := some (if coe then .continueOnError a else a)
   let seq (k : String) : D (List Action) := do
     let xs ← (ensureList ((field? j k).getD .null)).mapM (decodeAction · nm)
@@ -1186,7 +1205,7 @@ partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Opt
     if let some items := field? r "for_each" then return wrap (.repeatEach (← decodeComplex items nm) body)
     throw "repeat needs count, for_each, while or until"
   if let some s := str? j "stop" then
-    let err := match field? j "error" with | some (.bool true) => true | _ => false
+    let err ← cvBoolField j "error"
     let rv ← responseVariable? j
     -- `_stop_action_check_error_response`
     if err && rv.isSome then throw "'response_variable' cannot be used with 'error: true'"

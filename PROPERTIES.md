@@ -33,7 +33,7 @@ In `SRC/LEAN/PROOF/HALeanProofs/Automation/Proofs.lean` and `SRC/LEAN/PROOF/HALe
 |---|---|
 | `single_exclusive` | `single` mode admits a new run only when none is running |
 | `restart_never_rejects` | `restart` mode never rejects a trigger |
-| `admit_bounded` | `queued` / `parallel` admission, given a run count already within `max`, never takes it above `max` (about `admit` alone; the engine-wide bound is `runs_bounded` below) |
+| `admit_bounded` | for `max ≥ 1` and a run count already within `max`, whenever the run-mode decision starts or queues one more run the count stays within `max` (in `restart` mode a run is started only when none is running); about `admit` alone, the engine-wide bound is `runs_bounded` below |
 | `queued_waits` | `queued` with a run in flight queues instead of running in parallel |
 | `evalAnd_nil`, `evalOr_nil`, `evalNot_disabled`, `evalAnd_all_disabled`, ... | edge cases of HA's three-valued conditions (true / false / `None` for disabled) |
 | `match_invert`, `match_all` | `not_to` is exactly the complement of `to`; no `from`/`to` matches everything |
@@ -52,7 +52,7 @@ first theorem about whole executions of `Engine.step` is in
 
 | Theorem | Says |
 |---|---|
-| `runs_bounded` | start the engine with `init` (automations with `max ≥ 1`, no script entities) and feed it any inputs: a `single` or `restart` automation has at most one live run, a `queued` or `parallel` automation at most `max` (live = running or queued, `parallel` branches excluded) |
+| `runs_bounded` | start the engine with no script entities (the engine of `halean-automation`; `halean-script`, with script entities, is not covered), by `init` with every automation at `max ≥ 1` or from the lines `processLine` reads (the decoder refuses `max < 2`), and feed it any inputs: a `single` or `restart` automation has at most one live run, a `queued` or `parallel` automation at most `max` (live = running or queued, `parallel` branches excluded). A fact about HALean's own Lean model of the engine; agreement with Home Assistant is by reading and tests |
 | `Inv.step`, `Inv.steps` | the invariant behind it (no script entities, every automation within its bound) holds after any input and any sequence of inputs |
 | `HPres.engine` | every run handler (`drive`, `finishRun`, `releaseQueue`, `finishBranch`, `answer`, `continueNow`, `stopRun`, `cancelRun`, `startScript`, `callLocal`) keeps the invariant, at every nesting depth |
 | `Inv.admitted`, `Pres.restartRun` | `triggerAutomation`'s admission keeps the bound: without `restart` one run is added below the bound; with `restart` every older run of the automation is stopped first, then the new run is admitted again (HA adds it first; nothing outside the engine can tell the difference) |
@@ -161,7 +161,7 @@ the same proved functions.
 
 ## Engine properties (true for every configuration)
 
-`Engine.lean` has no `partial` definitions any more (see above), so these
+`Engine.lean` has only one `partial` definition left (`eventDataMatches`, `Engine.lean:1491`), so these
 can now be stated about `Engine.step`. Properties 1 and 2, and the "one run"
 part of 4, are proved (`runs_bounded`) for engines without script entities.
 

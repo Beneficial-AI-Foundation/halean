@@ -19,12 +19,14 @@ namespace HALean.Core.Hass
 open HALean.Core HALean.Core.EventBus
 
 /--PRIMARY SPEC
-When the event loop runs the next piece of ready work, the work already waiting behind it stays in
-front of everything it adds, so work resumed earlier runs before work queued later.
+When the event loop takes the next piece of ready work from the front of its queue and runs it,
+the work already waiting behind it stays in front of everything it adds, so work resumed earlier
+runs before work queued later.
 -/
 def _root_.HALeanSpec.runHandle_fifo : Prop :=
-  ∀ (n now : Nat) (h : Hass) (x : Handle) (rest : List Handle),
-    ∃ added, (runHandle n now { h with ready := rest } x).1.ready = rest ++ added
+  ∀ (n now : Nat) (h : Hass) (acc : Out) (x : Handle) (rest : List Handle),
+    h.ready = x :: rest → x ≠ .step 0 →
+    ∃ h1 acc1 added, h1.ready = rest ++ added ∧ runLoop (n + 1) now h acc = runLoop n now h1 acc1
 
 end HALean.Core.Hass
 
@@ -32,24 +34,44 @@ namespace HALean.Core.Hass
 open HALean.Core HALean.Core.EventBus
 
 /--PRIMARY SPEC
-When the main task resumes, the work already waiting in the event loop's queue stays in front of
-everything it adds.
+When the event loop's next piece of ready work is the main task's step, the work already waiting
+behind it stays in front of everything it adds: either the loop goes on with the main task parked
+again behind that work, or the main task finishes and the work behind it is still queued.
 -/
 def _root_.HALeanSpec.resume_main_fifo : Prop :=
-  ∀ (n now : Nat) (h : Hass) (rest : List Handle),
-    rest <+: (resume n now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1.ready
+  ∀ (n now : Nat) (h : Hass) (acc : Out) (rest : List Handle),
+    h.ready = .step 0 :: rest →
+    (∃ h1 acc1 added, h1.ready = rest ++ added ∧ runLoop (n + 1) now h acc = runLoop n now h1 acc1) ∨
+    (∃ h1 out r, (∀ m, runLoop (m + 1) now h acc = (h1, out, r)) ∧ rest <+: h1.ready)
 
 end HALean.Core.Hass
 
 namespace HALean.Core.Hass
 open HALean.Core HALean.Core.EventBus
 
+-- Review 2: `blockTillDone_all_done` (every listed task finished and was removed) is skipped: its
+-- proof is open.
 /--PRIMARY SPEC
 When waiting for all work to finish (`async_block_till_done`) returns successfully, no task is
-left in Home Assistant's set of pending tasks.
+left in Home Assistant's set of pending tasks (`hass._tasks`). The model has no cancelled tasks,
+background tasks or calling task in that set, which upstream's loop skips. This says the set is
+empty; it does not by itself say that every task ran to completion.
 -/
 def _root_.HALeanSpec.blockTillDone_no_tasks : Prop :=
   ∀ (now : Nat) (h h' : Hass) (out : Out) (r : Result) (hs : step now h .blockTillDone = (h', out, .ok r)),
     ∀ t ∈ h'.tasks, t.inSet = false
+
+end HALean.Core.Hass
+
+namespace HALean.Core.Hass
+open HALean.Core HALean.Core.EventBus
+
+/--PRIMARY SPEC
+With no task and nothing ready to run, waiting for all work to finish (`async_block_till_done`)
+returns successfully.
+-/
+def _root_.HALeanSpec.blockTillDone_returns_idle : Prop :=
+  ∀ (now : Nat) (h : Hass), h.tasks = [] → h.ready = [] →
+    ∃ h' out r, step now h .blockTillDone = (h', out, .ok r)
 
 end HALean.Core.Hass

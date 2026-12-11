@@ -651,8 +651,9 @@ their notes name those theorems as partial.
 `evalAnd_nil`, `evalOr_nil`, `evalCond_disabled`, `evalNot_disabled`,
 `evalAnd_all_disabled`, `checkAutomationConditions_nil`, `testConditions_nil`,
 `match_invert`, `match_all`, `single_exclusive`, `restart_never_rejects`,
-`admit_bounded` (for a run count within `max`, admitting a queued/parallel run
-never takes it above `max`; the engine-wide statement is
+`admit_bounded` (for `max ≥ 1` and a run count within `max`, whenever the run-mode
+decision starts or queues a run the count stays within `max`; in `restart` mode a run is
+started only when none is running; the engine-wide statement is
 `EngineBound.runs_bounded`: from `init` with `max ≥ 1` and no script
 entities, after any inputs, a queued/parallel automation has at most `max`
 live runs, and `max` is decoded as HA's `Coerce(int), Range(min=2)` does),

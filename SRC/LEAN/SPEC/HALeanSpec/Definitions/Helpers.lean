@@ -46,3 +46,35 @@ def Config.Consistent (c : Config) : Prop := ∀ m M, c.minimum = some m → c.m
 
 end Counter
 end HALean.Helpers
+
+namespace HALean.Helpers
+namespace InputSelect
+open HALean.Core HALean.Template
+
+/-- What a selection service does with the result of one selection method: the new entity and
+its state written when it succeeds, the entity unchanged, nothing written and the error raised
+when it fails. -/
+abbrev _root_.HALeanSpec.selectOutcome (r : Except HALean.Helpers.PyErr Entity) (e : Entity) :
+    Entity × List Effect × Option HALean.Helpers.PyErr :=
+  match r with
+  | .ok e' => (e', [.write e'.entityId e'.state e'.attrs false], none)
+  | .error err => (e, [], some err)
+
+end InputSelect
+
+namespace Timer
+open HALean.Core HALean.Template
+
+/-- At rest: idle, nothing scheduled, no remaining time, no end time, its configured duration. -/
+def _root_.HALeanSpec.TimerAtRest (e : Entity) : Prop :=
+  e.state = .idle ∧ e.scheduled = false ∧ e.remaining = none ∧ e.end_ = none ∧
+    e.running = e.cfg.duration
+
+/-- The timer invariant: an idle timer is at rest, and a scheduled callback belongs to an active
+timer with an end time. -/
+def _root_.HALeanSpec.TimerInv (e : Entity) : Prop :=
+  (e.state = .idle → HALeanSpec.TimerAtRest e) ∧
+    (e.scheduled = true → e.state = .active ∧ e.end_.isSome)
+
+end Timer
+end HALean.Helpers

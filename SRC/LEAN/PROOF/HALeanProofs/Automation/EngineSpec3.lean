@@ -8,6 +8,8 @@
   the statement says so (`... = (drive run).run (state, commands)`).
 -/
 import CODE.HALean.Automation.Engine
+import SPEC.HALeanSpec.Definitions.Engine
+import SPEC.HALeanSpec.SECONDARY_SPECS.RunLimits
 open Lean
 
 namespace HALean.Automation
@@ -33,25 +35,6 @@ private theorem forIn_pure_yield {α β σ : Type} (l : List α) (g : β → α 
 
 /-! ### Triggering an automation (`AutomationEntity.async_trigger`) -/
 
-/-- The variables the firing trigger defines itself (none for most). -/
-def ownVars (a : Automation) (tv : TriggerVars) : List (String × Complex) :=
-  ((a.triggers.find? (·.idx == tv.idx)).map (·.variables)).getD []
-
-/-- What they are rendered in: `trigger` only. -/
-def ownEnv (e : Engine) (tv : TriggerVars) : CondEnv :=
-  { e.condEnv with vars := [("trigger", tv.value)] }
-
-/-- The environment an automation's `variables` are rendered in: `this`
-(when the automation has an entity), then `trigger` and the trigger's own
-variables (`runVars`, rendered in `ownEnv`). -/
-def trigEnv (e : Engine) (ai : Nat) (a : Automation) (tv : TriggerVars)
-    (runVars : List (String × Template.Value)) : CondEnv :=
-  { states := e.condEnv.states, now := e.condEnv.now, triggerId := some tv.id,
-    vars := (match a.entityId with
-        | some eid => [("this", thisValue e ai a eid)]
-        | none => []) ++ runVars,
-    location := e.condEnv.location }
-
 /-- An error rendering the trigger's own variables stops the trigger: one
 error is logged. -/
 theorem triggerAutomation_trigger_vars_error (ai : Nat) (tv : TriggerVars) (e : Engine)
@@ -62,23 +45,6 @@ theorem triggerAutomation_trigger_vars_error (ai : Nat) (tv : TriggerVars) (e : 
       ((), (e, acc ++ [.log "error" s!"{a.alias}: Error rendering trigger variables: {msg}"])) := by
   unfold ownEnv ownVars at hown
   em_simp [triggerAutomation, ha, hown]
-
-/-- The environment its conditions are checked in: the rendered variables. -/
-def condEnvOf (e : Engine) (tv : TriggerVars) (vars : List (String × Template.Value)) : CondEnv :=
-  { states := e.condEnv.states, now := e.condEnv.now, triggerId := some tv.id, vars,
-    location := e.condEnv.location }
-
-/-- The run a trigger starts: its variables, with `context` set over them. -/
-def newRun (e : Engine) (ai : Nat) (a : Automation) (tv : TriggerVars)
-    (vars : List (String × Template.Value)) (wait : Wait) : Run :=
-  { id := e.nextRunId, autoIdx := ai, triggerId := tv.id, vars := setVar vars "context" contextValue,
-    frames := [.seq a.actions false], wait }
-
-/-- The engine once the run is added: a fresh id is used up and
-`last_triggered` is now. -/
-def withRun (e : Engine) (ai : Nat) (run : Run) : Engine :=
-  { e with runs := e.runs ++ [run], nextRunId := e.nextRunId + 1,
-           lastTriggered := (e.lastTriggered.filter (·.1 != ai)) ++ [(ai, (e.now.utc : Int) * 1000)] }
 
 /-- A trigger of an automation that does not exist does nothing. -/
 theorem triggerAutomation_missing (ai : Nat) (tv : TriggerVars) (e : Engine) (acc : List Cmd)
@@ -437,6 +403,16 @@ theorem onStateTrigger_no_match (o : Owner) (t : Trigger) (eid : String)
     (h : fromM.matches (valueOf attr old) = false ∨ toM.matches (valueOf attr new) = false) :
     (onStateTrigger o t eid old new).run (e, acc) = ((), (e, acc)) := by
   rcases h with h | h <;> em_simp [onStateTrigger, hk, h]
+
+/-- A state trigger with neither `from` nor `to`, matching every change (`match_all`), fires on a
+change of any of its entities (no `attribute`, no `for`). -/
+theorem onStateTrigger_match_all (o : Owner) (t : Trigger) (eid : String)
+    (old new : Option EntityState) (e : Engine) (acc : List Cmd)
+    (eids : List String) (fko : Bool)
+    (hk : t.kind = .state eids {} {} true none none fko) (h : eid ∈ eids) :
+    (onStateTrigger o t eid old new).run (e, acc) =
+      (fire o (stateTriggerVars t eid old new none .none)).run (e, acc) := by
+  em_simp [onStateTrigger, hk, h, StateMatch.matches]
 
 /-- Without `for:`, a matching change fires at once, with `trigger.for`
 `None`. -/
@@ -865,5 +841,65 @@ theorem onEvent_no_listeners (ty : String) (data : Json) (e : Engine) (acc : Lis
     (h1 : e.automations = []) (h2 : e.waitTrigs = []) :
     (onEvent ty data).run (e, acc) = ((), (e, acc)) := by
   em_simp [onEvent, Engine.owners, h1, h2]
+
+/-- The four decisions of `admit`, as `triggerAutomation` carries them out. -/
+theorem triggerAdmission : HALeanSpec.TriggerAdmission := by
+  intro ai tv e acc a runVars vars ha hown hv hc
+  exact ⟨fun why hr => triggerAutomation_reject ai tv e acc a vars why ha runVars hown hv hc hr,
+    fun hr => triggerAutomation_start ai tv e acc a vars ha runVars hown hv hc hr,
+    fun hr => triggerAutomation_enqueue ai tv e acc a vars ha runVars hown hv hc hr,
+    fun hr => triggerAutomation_restart ai tv e acc a vars ha runVars hown hv hc hr⟩
+
+/-- `single`: starts exactly when idle; otherwise refused, and a busy `single` automation's
+engine is left as it is by any trigger. -/
+theorem single_exclusive_v2 :
+    (∀ (m n : Nat), (admit .single m n = .start) ↔ n = 0)
+    ∧ (∀ (m n : Nat), n ≠ 0 → admit .single m n = .reject "Already running")
+    ∧ HALeanSpec.TriggerAdmission
+    ∧ (∀ (ai : Nat) (tv : TriggerVars) (e : Engine) (acc : List Cmd) (a : Automation),
+        e.automations[ai]? = some a → a.mode = .single → runsOf e ai ≠ [] →
+        ((triggerAutomation ai tv).run (e, acc)).2.1 = e) := by
+  refine ⟨fun m n => ?_, fun m n hn => ?_, triggerAdmission, fun ai tv e acc a ha hm hb =>
+    triggerAutomation_single_busy ai tv e acc a ha hm hb⟩
+  · unfold admit; by_cases h : n = 0 <;> simp [h]
+  · unfold admit; simp [hn]
+
+theorem restart_never_rejects_v2 :
+    (∀ (m n : Nat) (why : String), admit .restart m n ≠ .reject why)
+    ∧ (∀ (m : Nat), admit .restart m 0 = .start)
+    ∧ HALeanSpec.TriggerAdmission := by
+  refine ⟨fun m n why => ?_, fun m => ?_, triggerAdmission⟩
+  · unfold admit; by_cases h : n = 0 <;> simp [h]
+  · simp [admit]
+
+theorem queued_waits_v2 :
+    (∀ (m n : Nat), n ≠ 0 → n ≠ m → admit .queued m n = .enqueue)
+    ∧ HALeanSpec.TriggerAdmission := by
+  refine ⟨fun m n h0 hm => ?_, triggerAdmission⟩
+  unfold admit; simp [h0, hm]
+
+theorem admit_exact :
+    (∀ (mode : Mode) (m n : Nat), admit mode m n = HALeanSpec.admitTable mode m n)
+    ∧ HALeanSpec.TriggerAdmission := by
+  refine ⟨fun mode m n => ?_, triggerAdmission⟩
+  unfold admit HALeanSpec.admitTable
+  by_cases h : n = 0
+  · simp [h]
+  · cases mode <;> simp [h] <;> by_cases hm : n = m <;> simp [hm]
+
+/-- The admission decision never takes the run count above `max` (any mode, given
+`1 ≤ max` and at most `max` runs). -/
+theorem admit_bounded_all (mode : Mode) (m n : Nat) (hm : 1 ≤ m) (hn : n ≤ m)
+    (hadm : admit mode m n = .start ∨ admit mode m n = .enqueue) : n + 1 ≤ m := by
+  unfold admit at hadm
+  by_cases h0 : n = 0
+  · omega
+  · by_cases hs : mode = .single
+    · subst hs; simp [h0] at hadm
+    · by_cases hmax : n = m
+      · by_cases hr : mode = .restart
+        · subst hr; simp [h0] at hadm
+        · subst hmax; simp [h0, hs, hr] at hadm
+      · omega
 
 end HALean.Automation

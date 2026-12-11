@@ -23,6 +23,6 @@ theorem fireInternal_first : HALeanSpec.fireInternal_first := by
   delta HALeanSpec.fireInternal_first; exact HALean.Core.Hass.fireInternal_first
 
 theorem set_delivers_first : HALeanSpec.set_delivers_first := by
-  delta HALeanSpec.set_delivers_first; exact HALean.Core.Hass.set_delivers_first
+  delta HALeanSpec.set_delivers_first; exact ⟨fun n env h eid st attrs force c sm ev hd hs hu => HALean.Core.Hass.set_delivers_first_any n env h eid st attrs force c sm ev hd hs hu, HALean.Core.Hass.step_set⟩
 
 end HALeanProofs

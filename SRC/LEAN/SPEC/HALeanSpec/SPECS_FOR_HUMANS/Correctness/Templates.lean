@@ -19,12 +19,20 @@ namespace HALean.Automation
 open Lean
 
 /--PRIMARY SPEC
-A template condition whose text contains no template code (for example `value_template: "true"`)
-is decided by its text alone: it is true exactly when the text, ignoring upper/lower case, is
-"true".
+A template condition whose text contains no template code (none of `{{`, `{%`, `{#`; for example
+`value_template: "true"`) is decided by its text alone, without evaluating anything: it is true
+exactly when the text, with leading and trailing white space removed and ignoring upper/lower
+case, is "true". White space here means the ASCII space, tab, carriage return and line feed
+(Home Assistant's `strip()` also removes other Unicode white space, such as the no-break space,
+which HALean does not). A condition loaded from such text (`value_template: "true"`) is compiled
+to exactly that text, flagged as having no template code.
 -/
 def _root_.HALeanSpec.templateCond_static : Prop :=
-  ∀ (env : CondEnv) (t : Template.Tmpl) (h : t.isStatic = true),
-    templateCond env t = .ok (t.src.toLower == "true")
+  (∀ (env : CondEnv) (t : Template.Tmpl) (h : t.isStatic = true),
+    templateCond env t = .ok (t.src.toLower == "true"))
+  ∧ (∀ (raw : String), Template.isTemplateString raw = false →
+    Template.compile raw = .ok { src := raw.trim, isStatic := true, nodes := [.text raw.trim] } ∧
+    ∀ (nm : List String) (t : Template.Tmpl), compileTemplate raw nm = .ok t →
+      ∀ (env : CondEnv), evalCond env (.template t) = .ok (some (raw.trim.toLower == "true")))
 
 end HALean.Automation

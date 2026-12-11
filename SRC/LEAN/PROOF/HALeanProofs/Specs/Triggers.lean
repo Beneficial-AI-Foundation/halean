@@ -8,6 +8,11 @@ import PROOF.HALeanProofs.All
 namespace HALeanProofs
 
 theorem state_match_from_to : HALeanSpec.state_match_from_to := by
-  delta HALeanSpec.state_match_from_to; exact ⟨HALean.Automation.match_invert, HALean.Automation.match_all⟩
+  delta HALeanSpec.state_match_from_to
+  exact ⟨⟨HALean.Automation.match_invert, HALean.Automation.match_all⟩,
+    HALean.Automation.stateMatch_values, HALean.Automation.processStateMatch_arr,
+    HALean.Automation.stateMatch_pos, HALean.Automation.stateMatch_neg,
+    HALean.Automation.stateMatch_none, HALean.Automation.onStateTrigger_no_match,
+    HALean.Automation.onStateTrigger_match_all⟩
 
 end HALeanProofs

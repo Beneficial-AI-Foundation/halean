@@ -71,3 +71,69 @@ def Input.ok : Input → Prop
   | _ => True
 
 end HALean.Automation
+
+namespace HALean.Automation
+open Lean
+
+/-- The variables the firing trigger defines itself (none for most). -/
+def ownVars (a : Automation) (tv : TriggerVars) : List (String × Complex) :=
+  ((a.triggers.find? (·.idx == tv.idx)).map (·.variables)).getD []
+
+/-- What they are rendered in: `trigger` only. -/
+def ownEnv (e : Engine) (tv : TriggerVars) : CondEnv :=
+  { e.condEnv with vars := [("trigger", tv.value)] }
+
+/-- The environment an automation's `variables` are rendered in: `this`
+(when the automation has an entity), then `trigger` and the trigger's own
+variables (`runVars`, rendered in `ownEnv`). -/
+def trigEnv (e : Engine) (ai : Nat) (a : Automation) (tv : TriggerVars)
+    (runVars : List (String × Template.Value)) : CondEnv :=
+  { states := e.condEnv.states, now := e.condEnv.now, triggerId := some tv.id,
+    vars := (match a.entityId with
+        | some eid => [("this", thisValue e ai a eid)]
+        | none => []) ++ runVars,
+    location := e.condEnv.location }
+
+/-- The environment its conditions are checked in: the rendered variables. -/
+def condEnvOf (e : Engine) (tv : TriggerVars) (vars : List (String × Template.Value)) : CondEnv :=
+  { states := e.condEnv.states, now := e.condEnv.now, triggerId := some tv.id, vars,
+    location := e.condEnv.location }
+
+/-- The run a trigger starts: its variables, with `context` set over them. -/
+def newRun (e : Engine) (ai : Nat) (a : Automation) (tv : TriggerVars)
+    (vars : List (String × Template.Value)) (wait : Wait) : Run :=
+  { id := e.nextRunId, autoIdx := ai, triggerId := tv.id, vars := setVar vars "context" contextValue,
+    frames := [.seq a.actions false], wait }
+
+/-- The engine once the run is added: a fresh id is used up and
+`last_triggered` is now. -/
+def withRun (e : Engine) (ai : Nat) (run : Run) : Engine :=
+  { e with runs := e.runs ++ [run], nextRunId := e.nextRunId + 1,
+           lastTriggered := (e.lastTriggered.filter (·.1 != ai)) ++ [(ai, (e.now.utc : Int) * 1000)] }
+
+/-- A key counts as given when it is present and not `None`. -/
+def Given (j : Json) (k : String) : Prop := ∃ v, field? j k = some v ∧ v ≠ .null
+
+
+/-- What the run-mode decision is, case by case (helper for `admit_exact`). -/
+def _root_.HALeanSpec.admitTable (mode : Mode) (m n : Nat) : Admit :=
+  if n = 0 then .start else
+  match mode with
+  | .single => .reject "Already running"
+  | .restart => .restart
+  | .queued => if n = m then .reject "Maximum number of runs exceeded" else .enqueue
+  | .parallel => if n = m then .reject "Maximum number of runs exceeded" else .start
+
+/-- The environment a script's `step` checks conditions in. -/
+def _root_.HALeanSpec.stepEnv (ctx : ExecCtx) (r : Run) : CondEnv :=
+  { ctx.env with triggerId := some r.triggerId, vars := r.scopeVars }
+
+/-- `choose`: the first option whose list passes, else the default (or nothing). -/
+def _root_.HALeanSpec.chooseNext (env : CondEnv) (opts : List (List Condition × List Action))
+    (dflt : Option (List Action)) (as : List Action) (c : Bool) (rest : List Frame) : List Frame :=
+  match opts.find? (fun (cs, _) => testConditions env cs == some true), dflt with
+  | some (_, body), _ => .seq body false :: .seq as c :: rest
+  | none, some body => .seq body false :: .seq as c :: rest
+  | none, none => .seq as c :: rest
+
+end HALean.Automation

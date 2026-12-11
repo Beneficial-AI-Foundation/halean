@@ -12,8 +12,10 @@
     resolved future) runs before every handle queued later, as
     `BaseEventLoop._run_once` runs `loop._ready`.
   * `blockTillDone_no_tasks`: when `hass.async_block_till_done()` returns, no
-    task is left in `hass._tasks` (the ones it waited for are done and
-    removed).
+    task is left in `hass._tasks` (the set is empty). The model has no
+    cancelled tasks, background tasks or calling task in that set, which
+    upstream's loop skips. This says the set is empty; it does not by itself
+    say that every task ran to completion.
 -/
 import PROOF.HALeanProofs.Core.HassProofs
 import SPEC.HALeanSpec.Definitions.Hass
@@ -400,9 +402,9 @@ theorem runLoop_btd (now : Nat) :
         simp only [runLoop, hr] at hl
         exact ih _ _ h' out v (hm' _) hl
 
-/-- **`async_block_till_done` leaves no task behind.** When the operation
-returns normally, every task the loop started is done and its done callback
-has removed it from `hass._tasks`. -/
+/-- **`async_block_till_done` leaves no task in the set.** When the operation
+returns normally, no task is left in `hass._tasks`. (The set is empty; this
+does not by itself say that every task ran to completion.) -/
 theorem blockTillDone_no_tasks (now : Nat) (h h' : Hass) (out : Out) (r : Result)
     (hs : step now h .blockTillDone = (h', out, .ok r)) :
     ∀ t ∈ h'.tasks, t.inSet = false := by

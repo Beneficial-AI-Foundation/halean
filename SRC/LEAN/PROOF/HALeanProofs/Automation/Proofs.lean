@@ -3,6 +3,9 @@
 -/
 import CODE.HALean.Automation.Engine
 import PROOF.HALeanProofs.Template.Proofs
+import PROOF.HALeanProofs.Automation.EngineSpec3
+import PROOF.HALeanProofs.Automation.ConfigSpec
+import SPEC.HALeanSpec.Definitions.Engine
 open Lean
 
 namespace HALean.Automation
@@ -96,5 +99,115 @@ does. -/
 theorem templateCond_static (env : CondEnv) (t : Template.Tmpl) (h : t.isStatic = true) :
     templateCond env t = .ok (t.src.toLower == "true") := by
   simp [templateCond, Template.render_static t _ h]
+
+end HALean.Automation
+
+/-! ### Review 2: the specs' bridges to `evalCond`, `triggerAutomation`, `step` and `onStateTrigger` -/
+
+namespace HALean.Automation
+
+theorem evalNot_skip_none (env : CondEnv) (c : Condition) (post : List Condition)
+    (h : evalCond env c = .ok none) :
+    ∀ (pre : List Condition) (errs : List String),
+      evalNot env (pre ++ c :: post) errs = evalNot env (pre ++ post) errs := by
+  intro pre
+  induction pre with
+  | nil => intro errs; simp [evalNot, h]
+  | cons p ps ih =>
+    intro errs
+    simp only [List.cons_append, evalNot]
+    split <;> first | rfl | exact ih _
+
+theorem condition_dispatch (env : CondEnv) (cs : List Condition) :
+    evalCond env (.and cs) = evalAnd env cs [] ∧
+    evalCond env (.or cs) = evalOr env cs [] ∧
+    evalCond env (.not cs) = evalNot env cs [] := ⟨rfl, rfl, rfl⟩
+
+theorem step_if_exact (ctx : ExecCtx) (r : Run) (cs : List Condition) (th : List Action)
+      (el : Option (List Action)) (as : List Action) (c : Bool) (rest : List Frame)
+      (h : r.frames = .seq (.ifThen cs th el :: as) c :: rest) :
+      step ctx r =
+        (.next { r with frames :=
+          if testConditions (HALeanSpec.stepEnv ctx r) cs = some true then .seq th false :: .seq as c :: rest
+          else (el.map fun body => .seq body false :: .seq as c :: rest).getD (.seq as c :: rest) },
+          [], ctx) := by
+  unfold step
+  simp only [h]
+  simp [step.run, HALeanSpec.stepEnv]
+  split <;> rename_i hc <;> simp [hc] <;> (try cases el) <;> rfl
+
+theorem step_choose_exact (ctx : ExecCtx) (r : Run) (opts : List (List Condition × List Action))
+      (dflt : Option (List Action)) (as : List Action) (c : Bool) (rest : List Frame)
+      (h : r.frames = .seq (.choose opts dflt :: as) c :: rest) :
+      step ctx r =
+        (.next { r with frames := HALeanSpec.chooseNext (HALeanSpec.stepEnv ctx r) opts dflt as c rest },
+          [], ctx) := by
+  unfold step
+  simp only [h]
+  simp [step.run, HALeanSpec.stepEnv, HALeanSpec.chooseNext]
+  cases opts.find? (fun (cs, _) => testConditions { ctx.env with triggerId := some r.triggerId, vars := r.scopeVars } cs == some true) <;>
+    cases dflt <;> rfl
+
+theorem step_while_exit (ctx : ExecCtx) (r : Run) (i : Nat) (cs : List Condition) (body : List Action)
+      (c : Bool) (ov : Option Template.Value) (rest : List Frame)
+      (h : r.frames = .repeatWhile i cs body c ov :: rest)
+      (hc : testConditions { HALeanSpec.stepEnv ctx r with
+        vars := ("repeat", repeatVar (i + 1) none none) :: r.vars } cs ≠ some true) :
+      step ctx r = (.next { r with frames := rest }, [], ctx) := by
+  unfold step
+  simp only [h]
+  simp only [HALeanSpec.stepEnv] at hc
+  simp [hc]
+
+theorem step_until_exit (ctx : ExecCtx) (r : Run) (i : Nat) (cs : List Condition) (body : List Action)
+      (c : Bool) (ov : Option Template.Value) (rest : List Frame)
+      (h : r.frames = .repeatUntil i cs body c ov :: rest) (hi : i ≠ 0)
+      (hc : testConditions (HALeanSpec.stepEnv ctx r) cs ≠ some false) :
+      step ctx r = (.next { r with frames := rest }, [], ctx) := by
+  unfold step
+  simp only [h]
+  simp only [HALeanSpec.stepEnv] at hc
+  simp [hi, hc]
+
+theorem stateMatch_values (vs : List Json) (v : Json) :
+    StateMatch.matches { values := some vs, invert := false } v = vs.any (pyJsonEq · v) := by
+  simp [StateMatch.matches]
+
+theorem processStateMatch_arr (xs : Array Json) (i : Bool) :
+    processStateMatch (.arr xs) i = { values := some xs.toList, invert := i } := by
+  simp [processStateMatch]
+
+theorem compile_static (raw : String) (h : Template.isTemplateString raw = false) :
+    Template.compile raw = .ok { src := raw.trim, isStatic := true, nodes := [.text raw.trim] } := by
+  simp [Template.compile, h]; rfl
+
+theorem templateCond_static_full (raw : String) (h : Template.isTemplateString raw = false) :
+    Template.compile raw = .ok { src := raw.trim, isStatic := true, nodes := [.text raw.trim] } ∧
+    ∀ (nm : List String) (t : Template.Tmpl), compileTemplate raw nm = .ok t →
+      ∀ (env : CondEnv), evalCond env (.template t) = .ok (some (raw.trim.toLower == "true")) := by
+  refine ⟨compile_static raw h, fun nm t ht env => ?_⟩
+  have hc := compile_static raw h
+  unfold compileTemplate at ht
+  simp only [hc, bind, Except.bind, pure, Except.pure] at ht
+  have ht2 : t = { src := raw.trim, isStatic := true, nodes := [Template.Node.text raw.trim] } := by
+    split at ht
+    · simp at ht; exact ht.symm
+    · simp [throw, throwThe, MonadExcept.throw] at ht
+  subst ht2
+  have := templateCond_static env { src := raw.trim, isStatic := true, nodes := [Template.Node.text raw.trim] } rfl
+  simp only [evalCond, this]
+
+/-- A boolean key is read as `cv.boolean` reads it. -/
+theorem cvBoolField_iff (j : Json) (k : String) (b : Bool) :
+    cvBoolField j k = .ok b ↔
+      (field? j k = none ∧ b = false) ∨
+      ∃ v, field? j k = some v ∧ Template.cvBoolean (Template.Value.ofJson v) = some b := by
+  unfold cvBoolField
+  cases hf : field? j k with
+  | none => simp [pure, Except.pure, eq_comm]
+  | some v =>
+    cases hc : Template.cvBoolean (Template.Value.ofJson v) with
+    | none => simp [hc, throw, throwThe, MonadExceptOf.throw]
+    | some c => simp [hc, pure, Except.pure, eq_comm]
 
 end HALean.Automation

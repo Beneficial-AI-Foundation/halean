@@ -40,3 +40,23 @@ def _root_.HALeanSpec.slugifyChars_valid : Prop :=
     ValidSlug (slugifyChars t)
 
 end HALean.Automation
+
+namespace HALean.Core
+
+/--SECONDARY SPEC
+An entity id (such as `light.kitchen`) passes HALean's `valid_entity_id` check exactly when it
+matches Home Assistant's pattern with `\d` read as the ASCII digits: a domain and an object id
+separated by a dot, each non-empty and made of lower-case letters a-z, digits 0-9 and underscores,
+not starting or ending with an underscore, with no double underscore after the first character;
+one final line break is allowed, as in Python. Python's `\d` also matches other Unicode digits (for
+example `light.x٣`), which Home Assistant accepts and HALean refuses. The pattern is written out
+in Lean (`EntityIdRe`); that it is Home Assistant's pattern is checked by reading and tests, not
+proved.
+-/
+def _root_.HALeanSpec.validEntityId_iff : Prop :=
+  ∀ (s : String),
+    validEntityId s = true ↔ EntityIdRe s.toList
+end HALean.Core
+
+
+
