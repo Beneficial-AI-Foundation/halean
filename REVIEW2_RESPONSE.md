@@ -44,3 +44,22 @@ stronger ones and moved to SECONDARY_SPECS, so they no longer have their own `sp
 `automation_conditions_exact`, `condition_or_exact`, `input_boolean_services`,
 `set_same_state_keeps_last_changed`, `snapshot_match_all`, `unsub_gone`, `validEntityId_iff`,
 `call_valid_reaches_handler`, `force_changes`, `reserve_available_exact`.
+
+# Response to the reverse-Lamport review (claims, commit 0909913)
+
+- **Already fixed by the review-2 changes (merged):** S06 `runs_bounded` (script case stated as not covered),
+  S17, S19, S22, S23 (wording), S32, S42, S48 (model scope).
+- **Fixed here, README:** the demo isolation claim (unpack in an empty directory; the archive overwrites
+  `halean-demo/ha/configuration.yaml`); the differential claim now names its one exception
+  (`strptime('2026年', '%Y年')`); `continue_on_error` "always stop the run" now names the template and
+  entity-format errors raised inside a called service; the `runs_bounded` sentence says every later `init`
+  needs `max ≥ 1`.
+- **Fixed here, code:** an automation with `max_exceeded` other than `warning` is now reported as
+  `unsupported` instead of silently accepted (`checkMaxExceeded`). Checked on the built `halean-automation`, and pinned by a regression
+  scenario (`unsupported.yaml`: `silent` refused, engine-only because real HA accepts it; `config_invalid.yaml`: `warning`
+  accepted, differential against HA). Run against Docker HA 2026.10.4: live e2e 3/3, differential suite 761 passed, 0 failed.
+- **Fixed here, spec English:** S16 `state_match_from_to` (a trigger with only `not_to` is not "no `to`/`from`"),
+  S28 `input_select_create_valid` (`unknown` only when an option is named `unknown`), S30
+  `timer_idle_after_cancel` (running or paused timers), S45 `set_delivers_first` (a listener's logged
+  error comes before the next delivery), S48 `blockTillDone_no_tasks` (model scope).
+- **Not changed:** S06 for `halean-script` (proof open, stated as not covered).

@@ -114,8 +114,9 @@ open HALean.Core HALean.Template
 /--PRIMARY SPEC
 A selection helper created from settings with at least one option, and an initial option (if any)
 among them, starts with its current option among the options, whether or not a previous state is
-restored. Whenever the current option is among the options, the helper's state is that option,
-never `unknown`.
+restored. Whenever the current option is among the options, the helper's state is that option
+(so it is `unknown` only when an option is itself named `unknown`); it never falls back to
+`unknown`.
 -/
 def _root_.HALeanSpec.input_select_create_valid : Prop :=
   (∀ (cfg : InputSelect.Config) (last : Option String) (hne : cfg.options ≠ []) (hi : ∀ i, cfg.initial = some i → i ∈ cfg.options),
@@ -166,7 +167,7 @@ namespace HALean.Helpers.Timer
 open HALean.Core HALean.Template
 
 /--PRIMARY SPEC
-Cancelling or finishing a timer leaves it idle, with nothing scheduled, no remaining time and no
+Cancelling or finishing a timer that is running or paused leaves it idle, with nothing scheduled, no remaining time and no
 end time, set back to its configured duration, and its callback is never due. This holds for the
 `cancel` and `finish` services of a timer that is not idle (an idle timer is left as it is, with
 no event and no write) and for the callback that runs when the timer ends (`_async_finished`), and
