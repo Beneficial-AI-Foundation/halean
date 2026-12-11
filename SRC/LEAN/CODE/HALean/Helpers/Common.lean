@@ -267,11 +267,14 @@ def serviceArgs (data : List (String × Value)) : List (String × Value) :=
   data.filter fun (k, _) => !ENTITY_SERVICE_FIELDS.contains k
 
 /-- The entities a call runs on, in the component's order for `all`.
+`entityIds` holds `""` at the index of every entity that is not of the called
+domain, so `all` (every entity of the component) keeps only the other indices, and
+the id `""` selects nothing.
 For explicit ids, HA iterates a `set` (hash order, random per process):
 HALean runs them in the order given, which is one of HA's possible orders. -/
 def selectTargets (entityIds : List String) : Target → List Nat
-  | .all => List.range entityIds.length
+  | .all => (List.range entityIds.length).filter fun i => entityIds[i]? != some ""
   | .ids ids =>
-    (ids.eraseDups).filterMap fun id => entityIds.idxOf? id
+    (ids.eraseDups).filterMap fun id => if id == "" then none else entityIds.idxOf? id
 
 end HALean.Helpers

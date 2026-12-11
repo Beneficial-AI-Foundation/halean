@@ -73,3 +73,14 @@ structure Keeps (h h' : Hass) : Prop where
   main : h'.mainCont = h.mainCont
 
 end HALean.Core.Hass
+
+namespace HALeanSpec
+open Lean
+
+/-- `attributes or {}` as `async_set` passes it on, written out. -/
+def normAttrs (attrs : Option Json) : Json :=
+  match attrs with
+  | some a@(.obj _) => a
+  | _ => Json.mkObj []
+
+end HALeanSpec

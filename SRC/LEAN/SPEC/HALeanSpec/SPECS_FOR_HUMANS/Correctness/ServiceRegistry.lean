@@ -18,8 +18,9 @@ import SPEC.HALeanSpec.Definitions.Text
 namespace HALean.Core
 
 /--PRIMARY SPEC
-Service names are not case-sensitive: after registering a service (for example `Light.Turn_On`),
-the registry reports that it has the service under every spelling with the same lower-case form.
+Service names are not case-sensitive for ASCII letters: after registering a service (for example
+`Light.Turn_On`), the registry reports that it has the service under every spelling with the same
+ASCII lower-case form. (Non-ASCII names are outside the model; the drivers refuse them.)
 -/
 def _root_.HALeanSpec.has_after_register : Prop :=
   ∀ (r : Registry) (d s d' s' : String) (svc : Service) (now : Millis) (hd : d'.toLower = d.toLower) (hs : s'.toLower = s.toLower),
@@ -30,9 +31,10 @@ end HALean.Core
 namespace HALean.Core
 
 /--PRIMARY SPEC
-After a service is removed, the registry reports that it does not have it under any spelling, and
-(for a registry whose names are all lower case) calling it fails with "service not found", fires
-no event and logs nothing.
+After a service is removed, the registry reports that it does not have it under any spelling that
+differs only in ASCII letter case, and (for a registry whose names are all lower case) calling it
+fails with "service not found", fires no event and logs nothing. (Non-ASCII names are outside the
+model; the drivers refuse them.)
 -/
 def _root_.HALeanSpec.service_removed : Prop :=
   (∀ (r : Registry) (d s d' s' : String) (now : Millis) (hd : d'.toLower = d.toLower) (hs : s'.toLower = s.toLower),
@@ -60,5 +62,28 @@ def _root_.HALeanSpec.service_return_response_rules : Prop :=
   ∧ (∀ (r : Registry) (hwf : r.WF) (a : CallArgs) (now : Millis) (svc : Service) (hl : r.lookup a.domain.toLower a.service.toLower = some svc) (honly : svc.supportsResponse = .only) (hrr : a.returnResponse = false),
     r.asyncCall a now = { result := .error (serviceValidationError "service_lacks_response_request"
     [("return_response", "return_response=True")]) })
+
+end HALean.Core
+
+namespace HALean.Core
+
+
+end HALean.Core
+
+namespace HALean.Core
+
+/--PRIMARY SPEC
+Registering a service stores it under its lower-case names, and registering or removing one
+service leaves every other service's entry unchanged.
+-/
+def _root_.HALeanSpec.registry_frame : Prop :=
+  (∀ (r : Registry) (d s : String) (svc : Service) (now : Millis),
+    (r.register d s svc now).1.lookup d.toLower s.toLower = some svc)
+  ∧ (∀ (r : Registry) (d s d' s' : String) (svc : Service) (now : Millis),
+    (d'.toLower, s'.toLower) ≠ (d.toLower, s.toLower) →
+    (r.register d s svc now).1.lookup d'.toLower s'.toLower = r.lookup d'.toLower s'.toLower)
+  ∧ (∀ (r : Registry) (d s d' s' : String) (now : Millis),
+    (d'.toLower, s'.toLower) ≠ (d.toLower, s.toLower) →
+    (r.remove d s now).1.lookup d'.toLower s'.toLower = r.lookup d'.toLower s'.toLower)
 
 end HALean.Core

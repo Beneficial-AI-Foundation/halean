@@ -8,7 +8,7 @@ import PROOF.HALeanProofs.All
 namespace HALeanProofs
 
 theorem templateCond_static : HALeanSpec.templateCond_static := by
-  delta HALeanSpec.templateCond_static; exact HALean.Automation.templateCond_static
+  delta HALeanSpec.templateCond_static; exact ⟨HALean.Automation.templateCond_static, HALean.Automation.templateCond_static_full⟩
 
 theorem render_static : HALeanSpec.render_static := by
   delta HALeanSpec.render_static; exact HALean.Template.render_static

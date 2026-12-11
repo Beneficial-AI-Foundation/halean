@@ -20,7 +20,7 @@ theorem cvBooleanText_iff : HALeanSpec.cvBooleanText_iff := by
   delta HALeanSpec.cvBooleanText_iff; exact HALean.Template.cvBooleanText_iff
 
 theorem slugify_fixed_iff : HALeanSpec.slugify_fixed_iff := by
-  delta HALeanSpec.slugify_fixed_iff; exact HALean.Automation.slugify_fixed_iff
+  delta HALeanSpec.slugify_fixed_iff; exact HALean.Automation.slugify_fixed_iff_total
 
 theorem slugifyChars_valid : HALeanSpec.slugifyChars_valid := by
   delta HALeanSpec.slugifyChars_valid; exact HALean.Automation.slugifyChars_valid

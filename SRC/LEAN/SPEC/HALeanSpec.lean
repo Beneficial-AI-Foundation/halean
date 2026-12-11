@@ -20,6 +20,7 @@ import SPEC.HALeanSpec.SECONDARY_SPECS.Helpers
 import SPEC.HALeanSpec.SECONDARY_SPECS.RunLimits
 import SPEC.HALeanSpec.SECONDARY_SPECS.Scheduler
 import SPEC.HALeanSpec.SECONDARY_SPECS.ServiceRegistry
+import SPEC.HALeanSpec.SECONDARY_SPECS.StateMachine
 import SPEC.HALeanSpec.SECONDARY_SPECS.Templates
 import SPEC.HALeanSpec.SECONDARY_SPECS.TextParsing
 import SPEC.HALeanSpec.SPECS_FOR_HUMANS.Correctness.Conditions

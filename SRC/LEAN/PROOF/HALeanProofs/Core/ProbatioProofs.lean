@@ -78,10 +78,11 @@ theorem checkRange_not_number (mn mx : Option Value) (minIncl maxIncl : Bool) (v
     cases mn <;> cases mx <;> simp_all
   simp [hnone, hv, throw, throwThe, MonadExceptOf.throw]
 
-/-- `EnsureList` always produces a list; a list is kept as it is. -/
+/-- `EnsureList` always produces a list. -/
 theorem ensureList_is_list (v : Value) : ∃ xs, ensureList v = .list xs := by
   cases v <;> simp [ensureList]
 
+/-- A list is kept as it is by `EnsureList`. -/
 theorem ensureList_list (xs : List Value) : ensureList (.list xs) = .list xs := rfl
 
 /-- `Coerce(int)` only ever produces an `int`. -/

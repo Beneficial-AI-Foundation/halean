@@ -14,6 +14,7 @@
   script entities), and its admission (`admit`) keeps the bound.
 -/
 import PROOF.HALeanProofs.Automation.EngineSpec2
+import CODE.HALean.Automation.Protocol
 import Lean.Elab.Tactic.Basic
 import SPEC.HALeanSpec.Definitions.Engine
 open Lean
@@ -557,6 +558,126 @@ theorem runs_bounded (autos : List Automation) (sts : List EntityState) (now : I
       ((a.mode = .queued ∨ a.mode = .parallel) → (runsOf e ai).length ≤ a.maxRuns) := by
   intro e ha
   have h := ((Inv.empty.step (.init autos sts now loc) hmax).steps is hi).2 ai a ha
+  refine ⟨fun hm => ?_, fun hm => ?_⟩ <;> have h2 := h.2 <;> unfold cap at h2 <;>
+    rcases hm with hm | hm <;> rw [hm] at h2 <;> exact h2
+
+
+/-! ### `halean-automation`'s input path: the decoder gives `max ≥ 2` -/
+
+theorem maxRunsOf_ge (v : Json) (n : Nat) (h : maxRunsOf v = .ok n) : 2 ≤ n := by
+  unfold maxRunsOf at h
+  cases hp : pyIntOfJson? v with
+  | none => simp [hp] at h
+  | some i =>
+    simp only [hp] at h
+    split at h
+    · simp at h
+    · simp at h; omega
+
+theorem bind_ok_inv {α β : Type} (x : Except String α) (f : α → Except String β) (b : β)
+    (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x <;> simp_all [bind, Except.bind]
+
+/-- A decoded automation has `max ≥ 2` (HA's `Coerce(int), Range(min=2)`, or the default 10). -/
+theorem decodeAutomation_max (j : Json) (n : Nat) (eid : Option String) (x : Automation)
+    (h : decodeAutomation j n eid = .ok x) : 2 ≤ x.maxRuns := by
+  delta decodeAutomation at h
+  dsimp only at h
+  repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h)
+  split at h <;> (try (repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h))) <;>
+  first
+  | (exfalso; simp [throw, throwThe, MonadExcept.throw, Except.bind, bind] at *; done)
+  | (split at h
+     · simp [bind, pure, Except.bind, Except.pure] at h
+       subst h; simp
+     · split at h
+       · rename_i n hn
+         simp [bind, pure, Except.bind, Except.pure] at h
+         subst h; simp
+         exact maxRunsOf_ge _ _ hn
+       · simp [bind, throw, throwThe, MonadExcept.throw, Except.bind] at h)
+
+theorem init_loop (eids : List (Option String)) (l : List (Json × Nat))
+    (b : List Automation × List (String × String)) (hb : ∀ a ∈ b.1, 2 ≤ a.maxRuns)
+    (s : List Automation × List (String × String))
+    (h : (forIn l b fun (x : Json × Nat) (__s : List Automation × List (String × String)) =>
+        (match decodeAutomation x.fst x.snd (eids.getD x.snd none) with
+          | Except.ok x => pure (ForInStep.yield (__s.fst ++ [x], __s.snd))
+          | Except.error why => pure (ForInStep.yield (__s.fst, __s.snd ++ [((str? x.fst "id").getD "?", why)])) :
+          Except String (ForInStep (List Automation × List (String × String))))) = .ok s) :
+    ∀ a ∈ s.1, 2 ≤ a.maxRuns := by
+  induction l generalizing b with
+  | nil =>
+    have : b = s := by simpa [pure, Except.pure] using h
+    subst this; exact hb
+  | cons x xs ih =>
+    rw [List.forIn_cons] at h
+    cases hd : decodeAutomation x.fst x.snd (eids.getD x.snd none) with
+    | ok y =>
+      simp only [hd, pure, Except.pure, bind, Except.bind] at h
+      refine ih _ ?_ h
+      intro a ha
+      simp at ha
+      rcases ha with ha | rfl
+      · exact hb a ha
+      · exact decodeAutomation_max _ _ _ _ hd
+    | error why =>
+      simp only [hd, pure, Except.pure, bind, Except.bind] at h
+      refine ih _ ?_ h
+      exact hb
+
+theorem decodeInput_ok (j : Json) (i : Input) (r : List (String × String))
+    (h : decodeInput j = .ok (i, r)) : i.ok := by
+  delta decodeInput at h
+  dsimp only at h
+  cases i with
+  | init autos sts now loc =>
+    split at h
+    · obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      split at h
+      · obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+        obtain ⟨s, hs, h⟩ := bind_ok_inv _ _ _ h
+        have := init_loop _ _ ([], []) (by simp) s hs
+        simp [pure, Except.pure] at h
+        have h1 := h.1.1
+        subst h1
+        intro a ha
+        exact Nat.le_trans (by decide) (this a ha)
+      all_goals
+        simp_all [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw]
+        repeat' (first | done | (split at h <;> try simp_all [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw]))
+    · simp [throw, throwThe, MonadExcept.throw] at h
+  | _ => trivial
+
+/-- Every input the line decoder produces is `ok`: an `init` has `max ≥ 1` everywhere. -/
+theorem processLine_inv {e : Engine} (he : Inv e) (line : String) : Inv (processLine e line).1 := by
+  unfold processLine
+  cases hd : (Json.parse line >>= decodeInput) with
+  | error err => exact he
+  | ok p =>
+    obtain ⟨i, rej⟩ := p
+    have hi : i.ok := by
+      cases hp : Json.parse line with
+      | error err => simp [hp, bind, Except.bind] at hd
+      | ok j => simp [hp, bind, Except.bind] at hd; exact decodeInput_ok j i rej hd
+    exact he.step i hi
+
+theorem processLine_steps {e : Engine} (he : Inv e) (lines : List String) :
+    Inv (lines.foldl (fun e l => (processLine e l).1) e) := by
+  induction lines generalizing e with
+  | nil => exact he
+  | cons l ls ih => exact ih (processLine_inv he l)
+
+/-- **The engine-wide bound from `halean-automation`'s input path.** Feed the engine, from its
+initial state, any lines the way `processLine` reads them: the decoder gives every automation a
+`max` of at least 2, so no hypothesis on `max` is needed. -/
+theorem runs_bounded_lines (lines : List String) (ai : Nat) (a : Automation) :
+    let e := lines.foldl (fun e l => (processLine e l).1) (default : Engine)
+    e.automations[ai]? = some a →
+      ((a.mode = .single ∨ a.mode = .restart) → (runsOf e ai).length ≤ 1) ∧
+      ((a.mode = .queued ∨ a.mode = .parallel) → (runsOf e ai).length ≤ a.maxRuns) := by
+  intro e ha
+  have h := ((processLine_steps (Inv.empty : Inv (default : Engine)) lines).2 ai a ha)
   refine ⟨fun hm => ?_, fun hm => ?_⟩ <;> have h2 := h.2 <;> unfold cap at h2 <;>
     rcases hm with hm | hm <;> rw [hm] at h2 <;> exact h2
 

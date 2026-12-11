@@ -19,4 +19,13 @@ theorem service_return_response_rules : HALeanSpec.service_return_response_rules
 theorem registry_names_lowercase : HALeanSpec.registry_names_lowercase := by
   delta HALeanSpec.registry_names_lowercase; exact ⟨HALean.Core.wf_register, HALean.Core.wf_remove⟩
 
+theorem call_valid_reaches_handler : HALeanSpec.call_valid_reaches_handler := by
+  delta HALeanSpec.call_valid_reaches_handler; exact HALean.Core.call_valid_reaches_handler
+
+theorem registry_frame : HALeanSpec.registry_frame := by
+  delta HALeanSpec.registry_frame; exact HALean.Core.registry_frame
+
+theorem asyncCall_validates : HALeanSpec.asyncCall_validates := by
+  delta HALeanSpec.asyncCall_validates; exact HALean.Core.asyncCall_validates
+
 end HALeanProofs

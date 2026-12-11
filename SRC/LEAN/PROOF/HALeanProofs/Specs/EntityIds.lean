@@ -16,4 +16,7 @@ theorem validDomain_iff : HALeanSpec.validDomain_iff := by
 theorem splitEntityId_some : HALeanSpec.splitEntityId_some := by
   delta HALeanSpec.splitEntityId_some; exact HALean.Core.splitEntityId_some
 
+theorem cvEntityIdStr_iff : HALeanSpec.cvEntityIdStr_iff := by
+  delta HALeanSpec.cvEntityIdStr_iff; exact HALean.Automation.cvEntityIdStr_iff
+
 end HALeanProofs

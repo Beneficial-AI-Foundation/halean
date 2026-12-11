@@ -6,6 +6,7 @@
   when it gives nothing, when it gives a value, and when it rejects.
 -/
 import CODE.HALean.Automation.Config
+import SPEC.HALeanSpec.Definitions.Engine
 import PROOF.HALeanProofs.Template.ParseTimeSpec
 open Lean
 
@@ -396,28 +397,78 @@ theorem bound?_num_imp (j : Json) (k : String) (f : Float)
 
 /-! ### `timeBound?` (`before` / `after` of the time condition) -/
 
-/-- No bound exactly when the key is not a string. -/
+/-- Absent: no bound. -/
+theorem timeBound?_absent (j : Json) (k : String) (h : field? j k = none) :
+    timeBound? j k = .ok none := by
+  simp [timeBound?, h, pure, Except.pure]
+
+/-- A text goes through `timeBoundStr`. -/
+theorem timeBound?_str (j : Json) (k s : String) (h : str? j k = some s) :
+    timeBound? j k = timeBoundStr k s := by
+  unfold str? at h
+  cases hf : field? j k with
+  | none => simp [hf] at h
+  | some v =>
+    simp only [hf, Option.bind_some] at h
+    cases hg : v.getStr? with
+    | error e => simp [hg, Except.toOption] at h
+    | ok t =>
+      simp only [hg, Except.toOption, Option.some.injEq] at h
+      subst h
+      simp [timeBound?, hf, hg]
+
+/-- Without a text: no bound (the key is absent) or an error. -/
+theorem timeBound?_nonstr_cases (j : Json) (k : String) (hs : str? j k = none) :
+    timeBound? j k = .ok none ∨ ∃ e, timeBound? j k = .error e := by
+  cases hf : field? j k with
+  | none => exact Or.inl (timeBound?_absent j k hf)
+  | some v =>
+    right
+    cases hg : v.getStr? with
+    | error e =>
+      exact ⟨s!"invalid {k}: {v.compress}", by simp [timeBound?, hf, hg, throw, throwThe, MonadExceptOf.throw]⟩
+    | ok t => simp [str?, hf, hg, Except.toOption] at hs
+
+/-- A value that is present but not text is refused (never "no bound"). -/
+theorem timeBound?_nonstring (j : Json) (k : String) (v : Json) (hf : field? j k = some v)
+    (hs : v.getStr?.toOption = none) : ∃ e, timeBound? j k = .error e := by
+  cases hg : v.getStr? with
+  | error e =>
+    exact ⟨s!"invalid {k}: {v.compress}", by simp [timeBound?, hf, hg, throw, throwThe, MonadExceptOf.throw]⟩
+  | ok t => simp [hg, Except.toOption] at hs
+
+/-- No bound exactly when the key is absent. -/
 theorem timeBound?_none_iff (j : Json) (k : String) :
-    timeBound? j k = .ok none ↔ str? j k = none := by
-  unfold timeBound?
-  cases hs : str? j k with
-  | none => simp [pure, Except.pure]
-  | some s =>
-    simp only [reduceCtorEq, iff_false]
-    cases Template.parseTimeSeconds s with
-    | some sec => simp [pure, Except.pure]
-    | none => by_cases hc : s.contains '.' <;> simp [hc, pure, Except.pure, throw, throwThe,
-        MonadExceptOf.throw]
+    timeBound? j k = .ok none ↔ field? j k = none := by
+  constructor
+  · intro h
+    cases hf : field? j k with
+    | none => rfl
+    | some v =>
+      cases hs : str? j k with
+      | none =>
+        obtain ⟨e, he⟩ := timeBound?_nonstring j k v hf (by simpa [str?, hf] using hs)
+        rw [he] at h; cases h
+      | some s =>
+        rw [timeBound?_str j k s hs] at h
+        unfold timeBoundStr at h
+        cases hp : Template.parseTimeSeconds s with
+        | some sec => simp [hp, pure, Except.pure] at h
+        | none => by_cases hc : s.contains '.' <;> simp [hp, hc, pure, Except.pure, throw, throwThe,
+            MonadExceptOf.throw] at h
+  · exact timeBound?_absent j k
 
 /-- A fixed bound is the time upstream's `parse_time` reads, in
 microseconds. -/
 theorem timeBound?_fixed_iff (j : Json) (k : String) (us : Nat) :
     timeBound? j k = .ok (some (.fixed us)) ↔
       ∃ s sec, str? j k = some s ∧ Template.ParseTimeSpec s sec ∧ us = sec * 1000000 := by
-  unfold timeBound?
   cases hs : str? j k with
-  | none => simp [pure, Except.pure]
+  | none =>
+    rcases timeBound?_nonstr_cases j k hs with h | ⟨e, h⟩ <;> simp [h]
   | some s =>
+    rw [timeBound?_str j k s hs]
+    unfold timeBoundStr
     simp only [Option.some.injEq]
     cases hp : Template.parseTimeSeconds s with
     | some sec =>
@@ -454,10 +505,12 @@ contains a dot. -/
 theorem timeBound?_entity_iff (j : Json) (k e : String) :
     timeBound? j k = .ok (some (.entity e)) ↔
       str? j k = some e ∧ Template.parseTimeSeconds e = none ∧ e.contains '.' = true := by
-  unfold timeBound?
   cases hs : str? j k with
-  | none => simp [pure, Except.pure]
+  | none =>
+    rcases timeBound?_nonstr_cases j k hs with h | ⟨e', h⟩ <;> simp [h]
   | some s =>
+    rw [timeBound?_str j k s hs]
+    unfold timeBoundStr
     simp only [Option.some.injEq]
     cases hp : Template.parseTimeSeconds s with
     | some sec =>
@@ -598,9 +651,6 @@ theorem orderedMapping_bad (what : String) (j : Json) (h1 : ∀ o, j ≠ .obj o)
   cases j <;> first | rfl | exact absurd rfl (h1 _) | exact absurd rfl (h2 _)
 
 /-! ### `stateMatch` (`from` / `not_from`, `to` / `not_to`) -/
-
-/-- A key counts as given when it is present and not `None`. -/
-def Given (j : Json) (k : String) : Prop := ∃ v, field? j k = some v ∧ v ≠ .null
 
 private theorem not_given (j : Json) (k : String) :
     ¬ Given j k ↔ field? j k = none ∨ field? j k = some .null := by

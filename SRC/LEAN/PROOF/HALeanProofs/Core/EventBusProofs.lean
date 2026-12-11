@@ -651,8 +651,7 @@ theorem get_touch {t : Table} {et : String} : (t.touch et).get et = t.get et := 
 
 /-- **Unsubscribing removes the listener for good.** If job `k` is listed
 only under the event type its remove callback names, at most once, in a
-table whose event types are distinct (true of every table the bus builds:
-each job is stored once, under its own event type), then after the remove
+table whose event types are distinct, then after the remove
 callback runs, `k` is `Gone`, and by `gone_silent` it receives nothing more.
 `unsub_gone_reachable` below drops the hypotheses for every reachable bus. -/
 theorem unsub_gone {b : Bus} {et : String} {k : Nat} (hk : k < b.nextKey)

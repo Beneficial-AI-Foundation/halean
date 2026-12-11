@@ -426,4 +426,51 @@ theorem slugify_fixed_iff (s : String) (hs : slugify? s ≠ none) :
     have : s.toList.isEmpty = false := by simpa using h.1
     simp [this, String.ofList_toList]
 
+theorem validChar_ascii {c : Char} (h : ValidChar c) : c.toNat < 128 ∧ c ≠ '&' := by
+  unfold ValidChar at h
+  simp only [Char.isDigit, Bool.and_eq_true, decide_eq_true_eq, Char.le_def, UInt32.le_iff_toNat_le,
+    Char.toNat, ne_eq] at h ⊢
+  have h38 : ('&' : Char).val.toNat = 38 := by decide
+  have h95 : ('_' : Char).val.toNat = 95 := by decide
+  have h48 : ('0' : Char).val.toNat = 48 := by decide
+  have h57 : ('9' : Char).val.toNat = 57 := by decide
+  have ha : ('a' : Char).val.toNat = 97 := by decide
+  have hz : ('z' : Char).val.toNat = 122 := by decide
+  refine ⟨?_, ?_⟩
+  · rcases h with h | h | h
+    · omega
+    · omega
+    · rw [h]; decide
+  · intro he; subst he; rcases h with h | h | h
+    · omega
+    · omega
+    · exact absurd h (by decide)
+
+/-- **The same for every text**: the conversion leaves `s` unchanged exactly when `s` is `""` or a
+valid slug (a text it cannot handle is neither). -/
+theorem slugify_fixed_iff_total (s : String) :
+    slugify? s = some s ↔ s = "" ∨ ValidSlug s.toList := by
+  by_cases hs : slugify? s = none
+  · rw [hs]
+    simp only [reduceCtorEq, false_iff, not_or]
+    refine ⟨?_, ?_⟩
+    · rintro rfl; simp [slugify?] at hs
+    · intro hv
+      have hne : s ≠ "" := by
+        rintro rfl; simp [slugify?] at hs
+      have hc := hv.2.1
+      have hasc : s.toList.all (fun c : Char => decide (c.toNat < 128)) = true := by
+        simp only [List.all_eq_true, decide_eq_true_eq]
+        intro c hcs
+        exact (validChar_ascii (hc c hcs)).1
+      have hamp : ¬ (s.contains '&' = true ∧ s.contains ';' = true) := by
+        rintro ⟨h1, _⟩
+        have h1' : '&' ∈ s.toList := by simpa [String.contains] using h1
+        exact (validChar_ascii (hc _ h1')).2 rfl
+      have he' : s.isEmpty = false := by simpa using hne
+      unfold slugify? at hs
+      simp [he', hasc] at hs
+      exact hamp ⟨by simpa using hs.1, by simpa using hs.2⟩
+  · exact slugify_fixed_iff s hs
+
 end HALean.Automation
