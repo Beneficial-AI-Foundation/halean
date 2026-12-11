@@ -26,6 +26,12 @@ automations:
     triggers: [{trigger: event, event_type: go}]
     conditions: [{condition: state, entity_id: light.k, state: "off", match: some}]
     actions: [{event: bad_match}]
+  - id: max_warning    # the default, spelled out (HA upper-cases it): accepted, as in HA
+    mode: queued
+    max: 2
+    max_exceeded: warning
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: max_warning}]
   - id: ok             # still runs
     mode: queued
     max: 2.0
@@ -42,7 +48,7 @@ expect_init:
   - {type: unsupported, id: int_to}
   - {type: unsupported, id: bad_match}
 steps:
-  - {at: 1, send: {type: event, event_type: go}, expect: [{type: automation_triggered, id: ok}, {type: fire_event, event_type: ok}]}
+  - {at: 1, send: {type: event, event_type: go}, expect: [{type: automation_triggered, id: max_warning}, {type: fire_event, event_type: max_warning}, {type: automation_triggered, id: ok}, {type: fire_event, event_type: ok}]}
   - {at: 2, set: [light.k, "on"], expect: []}
   - {at: 3, set: [sensor.n, "20"], expect: []}
   - {at: 45, send: {type: tick}, expect: []}

@@ -1309,10 +1309,21 @@ def maxRunsOf (v : Json) : Except String Nat :=
   | none => .error "expected int at 'max'"
   | some i => if i < 2 then .error "value must be at least 2 at 'max'" else .ok i.toNat
 
+/-- The engine always logs a refused run at `warning`, HA's default; any other
+`max_exceeded` (a log level or `silent`) is outside the supported subset. -/
+def checkMaxExceeded (j : Json) : D Unit :=
+  match field? j "max_exceeded" with
+  | none => pure ()
+  | some (.str s) =>
+    if s.toUpper == "WARNING" then pure ()
+    else throw s!"max_exceeded {s} is not supported (only the default, warning)"
+  | some v => throw s!"max_exceeded {v.compress} is not supported (only the default, warning)"
+
 /-- Decode one automation, the `listNo`-th in the configuration, whose
 entity id is `entityId` (see `automationEntityIds`). -/
 def decodeAutomation (j : Json) (listNo : Nat := 0) (entityId : Option String := none) :
     D Automation := do
+  checkMaxExceeded j
   let id := (str? j "id").getD ""
   let alias := automationName j listNo
   let mapping (k : String) : D (List (String × Json)) :=

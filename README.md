@@ -27,6 +27,7 @@ With only Docker installed (no checkout, no Lean toolchain), from the
 [latest release](https://github.com/Beneficial-AI-Foundation/halean/releases/latest):
 
 ```bash
+# run this in an empty directory, never in your Home Assistant's config folder
 curl -fsSL https://github.com/Beneficial-AI-Foundation/halean/releases/latest/download/halean-demo.tar.gz | tar xz
 cd halean-demo && docker compose up -d
 ```
@@ -43,7 +44,9 @@ and a temperature sensor. HA has **no automations of its own**. All seven in
 simulator walks through the hallway and lets the room cool, so the engine keeps
 reacting. The "Lean engine" card and the logbook card show each run as it
 happens. Your own Home Assistant is not touched; the demo has its own
-containers, volume and port. To stop it, run `docker compose down`. To start
+containers, volume and port, as long as you unpack the archive in an empty
+directory (it creates `halean-demo/`, including `halean-demo/ha/configuration.yaml`, and
+overwrites a file of that name). To stop it, run `docker compose down`. To start
 over, add `-v`.
 
 ```
@@ -324,8 +327,10 @@ in `SRC/tests/scenarios/`:
   `choose`/`if`/`repeat`/`sequence`, the outer sequence carries on.
 * `continue_on_error` swallows only `HomeAssistantError`. Config errors
   (`CONFIGURATION_ERRORS`: invalid data, template errors, condition errors such
-  as a failing `wait_template` check) always stop the run, and other exceptions are converted only by the failing step's
-  own flag.
+  as a failing `wait_template` check) always stop the run, except a `TemplateError`,
+  `InvalidEntityFormatError` or `NoEntitySpecifiedError` raised inside a called service, which
+  reaches HALean as a plain `home_assistant_error` and is swallowed (see the bridge note under
+  Known gaps). Other exceptions are converted only by the failing step's own flag.
 * Conditions return true, false, `None` (disabled) or an error. `and`/`or`
   skip `None`, `not` treats it as false, and `if`/`while` treat an error as false.
 * A queued run counts toward `max` while it waits, and `automation_triggered`
@@ -654,8 +659,8 @@ their notes name those theorems as partial.
 `admit_bounded` (for `max ≥ 1` and a run count within `max`, whenever the run-mode
 decision starts or queues a run the count stays within `max`; in `restart` mode a run is
 started only when none is running; the engine-wide statement is
-`EngineBound.runs_bounded`: from `init` with `max ≥ 1` and no script
-entities, after any inputs, a queued/parallel automation has at most `max`
+`EngineBound.runs_bounded`: from `init` with `max ≥ 1` (and every later
+`init` too) and no script entities, after any inputs, a queued/parallel automation has at most `max`
 live runs, and `max` is decoded as HA's `Coerce(int), Range(min=2)` does),
 `queued_waits`, `templateCond_static`. `SRC/LEAN/PROOF/HALeanProofs/Automation/ConditionSpec.lean`
 characterises the outcome of `and`/`or`/`not` (`evalAnd_true_iff`,
@@ -728,7 +733,9 @@ listeners before anything else is delivered).
 
 * **The translation is tested against Python, not proven equivalent.** All differential
   scenarios and all template cases match real HA at the pinned
-  release, but they cover only the paths they exercise.
+  release, with one known exception, and they cover only the paths they exercise. The
+  exception is `strptime('2026年', '%Y年')` in `SRC/tests/templates/datetime2.yaml`
+  (`expect_error_in_halean_only`): HA parses it and HALean refuses it.
 * Automation and script configs: HALean validates the keys it reads, as HA's
   schemas do, but mostly ignores keys it does not read, where HA refuses
   them (the exceptions: unknown time period units and `continue_on_error` on

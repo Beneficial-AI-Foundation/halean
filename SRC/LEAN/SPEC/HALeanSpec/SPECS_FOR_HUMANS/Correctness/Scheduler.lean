@@ -55,7 +55,8 @@ open HALean.Core HALean.Core.EventBus
 When waiting for all work to finish (`async_block_till_done`) returns successfully, no task is
 left in Home Assistant's set of pending tasks (`hass._tasks`). The model has no cancelled tasks,
 background tasks or calling task in that set, which upstream's loop skips. This says the set is
-empty; it does not by itself say that every task ran to completion.
+empty; it does not by itself say that every task ran to completion. This is about the Lean model of the event loop; that Home Assistant's own
+`hass._tasks` behaves the same is checked by tests only.
 -/
 def _root_.HALeanSpec.blockTillDone_no_tasks : Prop :=
   ∀ (now : Nat) (h h' : Hass) (out : Out) (r : Result) (hs : step now h .blockTillDone = (h', out, .ok r)),

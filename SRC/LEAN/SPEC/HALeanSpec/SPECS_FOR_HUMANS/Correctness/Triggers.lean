@@ -20,12 +20,13 @@ open Lean
 
 /--PRIMARY SPEC
 In a state trigger, `not_to` (or `not_from`) with a list of states matches exactly the states that
-`to` (or `from`) with the same list does not match, and a trigger with neither `from` nor `to`
-matches every state. `to` (or `from`) with a list matches exactly the states equal, under Python's
+`to` (or `from`) with the same list does not match, and a state match with no list given (no `to`, `from`,
+`not_to` or `not_from`) matches every state. `to` (or `from`) with a list matches exactly the states equal, under Python's
 `==`, to one of its members. In the configuration, `to`/`from` given means that list is used, else
 `not_to`/`not_from` given means its list inverted, else every state matches; a change whose old or
-new state does not match is ignored by the trigger, and a trigger with neither `from` nor `to`
-fires on every change of its entities.
+new state does not match is ignored by the trigger, and a trigger with none of `to`, `from`, `not_to`
+and `not_from` fires on every change of its entities (a trigger with only `not_to: ["on"]` does
+not: it is the complement of its list).
 -/
 def _root_.HALeanSpec.state_match_from_to : Prop :=
   ((∀ (vs : List Json) (v : Json),
