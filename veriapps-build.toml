@@ -6,8 +6,8 @@
 # Python bridge that connects it to a running Home Assistant. Building needs no Home Assistant;
 # running it does (a Home Assistant instance and a long-lived access token).
 #
-# Linux only for now: macOS and Windows build in GitHub Actions (.github/workflows/binaries.yml),
-# but VeriLib has no pinned Lean v4.36.0 for its Windows builder, and the macOS builder is untried.
+# Linux and macOS (Apple silicon). Windows builds in GitHub Actions (.github/workflows/binaries.yml),
+# but VeriLib has no pinned Lean v4.36.0 for its Windows builder.
 
 [app]
 slug = "halean"
@@ -41,3 +41,16 @@ name = "zlib"
 version = "1.4"
 file = "zlib-1.4.tar.gz"
 sha256 = "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
+platforms = ["linux-x86_64"]
+
+[platform.macos-arm64]
+platform = "darwin/arm64"
+os = "macOS 15 on Apple silicon"
+minimum_macos = "14.0"
+lean_toolchain = "leanprover/lean4:v4.36.0"   # must equal SRC/LEAN/lean-toolchain
+tools = ["/usr/bin/clang", "/usr/bin/python3", "/usr/bin/codesign", "/usr/bin/strip", "/usr/bin/otool"]
+sources = []
+output = "HALean-macos-arm64.zip"
+reproducible = true
+signing = "ad hoc (codesign --sign -); VeriLib signs the release"
+steps = ["bash SRC/packaging/macos/release.sh /deps /out"]
