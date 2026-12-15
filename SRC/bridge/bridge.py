@@ -31,9 +31,13 @@ again at every start, and one with a webhook trigger (see below).
 HA_TOKEN must belong to an admin user: HA lets only admins subscribe to all
 events. If HA refuses the subscription the bridge stops with an error.
 
-The bridge does not reconnect. When the connection to HA closes (HA restarts
-on every update) it exits with a non-zero code: run it under a restart policy
-(systemd `Restart=always`, Docker `restart: always`).
+When HA cannot be reached, or the connection to it closes (HA restarts on
+every update), the bridge keeps trying to connect again, waiting 1 s, 2 s, ...
+up to 30 s between tries, and then starts over with a new engine and HA's
+current states. If HA is still starting when it connects, it waits for HA to
+finish (`homeassistant_started`), as HA's own automations do. It exits only on
+an error that trying again cannot fix (a refused token, a refused
+subscription, an engine that rejects the configuration).
 
 Times are in HA's time zone (`time_zone` of its configuration), not in the
 zone of the machine the bridge runs on.
@@ -115,6 +119,20 @@ INVALID_TRANSLATION_KEYS = {"service_does_not_support_response", "service_lacks_
 
 class HAClosed(Exception):
     """Home Assistant closed the connection."""
+
+
+class Lost(Exception):
+    """Home Assistant could not be reached, or the connection to it closed:
+    `main` connects again. `started`: the engine was running by then."""
+
+    def __init__(self, message: str, started: bool = False) -> None:
+        super().__init__(message)
+        self.started = started
+
+
+# seconds between two tries to connect: doubled after each failed try, back
+# to the first value once the engine has started
+RETRY_FIRST, RETRY_MAX = 1, 30
 
 
 # Home Assistant's time zone (`use_time_zone`); None: this machine's zone
@@ -238,6 +256,14 @@ class Bridge:
         self.mqtt_ids: set[int] = set()
         self.closed = False
         self.tasks: set[asyncio.Task] = set()
+        # Until the engine has its `init`, HA's events do not go to it. Those
+        # that arrive before the result of `get_states` are dropped (the
+        # states already include them); those after it wait in `backlog`.
+        self.live = False
+        self.states_id: int | None = None
+        self.backlog: list[dict] | None = None
+        # set at `homeassistant_started`, and when the connection closes
+        self.ha_started = asyncio.Event()
 
     def spawn(self, coro) -> None:
         """Run `coro` in the background. The task is kept until it is done (the
@@ -377,19 +403,55 @@ class Bridge:
             for fut in pending.values():
                 if not fut.done():
                     fut.set_exception(HAClosed("Home Assistant closed it"))
+            self.ha_started.set()  # wakes `wait_until_started`, which then sees `closed`
+
+    async def get_states(self) -> list[dict]:
+        """HA's states. Events HA sends after this result are kept for the
+        engine (`backlog`): they are changes the states do not include."""
+        self.states_id = next(self.ids)
+        fut = asyncio.get_running_loop().create_future()
+        self.pending[self.states_id] = fut
+        await self.ws.send(json.dumps({"id": self.states_id, "type": "get_states"}))
+        return (await fut)["result"]
+
+    async def wait_until_started(self) -> None:
+        """Wait for `homeassistant_started` (the event subscription must be
+        active)."""
+        await self.ha_started.wait()
+        if self.closed:
+            raise HAClosed("Home Assistant closed it")
+
+    async def go_live(self) -> None:
+        """After `init`: give the engine the events kept since `get_states`,
+        in order, then let the reader feed it directly."""
+        while self.backlog:
+            out = self.backlog.pop(0)
+            await self.handle_cmds(await self.engine.send({**out, **now_fields()}))
+        self.live = True
+
+    async def feed(self, out: dict) -> None:
+        """One input from HA for the engine."""
+        if self.live:
+            await self.handle_cmds(await self.engine.send(out))
+        elif self.backlog is not None:
+            self.backlog.append(out)
 
     async def _read(self) -> None:
         async for raw in self.ws:
             msg = json.loads(raw)
             if msg.get("type") == "result" and msg.get("id") in self.pending:
+                if msg["id"] == self.states_id:
+                    self.backlog = []
                 self.pending.pop(msg["id"]).set_result(msg)
             elif msg.get("type") == "event" and msg.get("id") in self.mqtt_ids:
                 m = msg["event"]
                 out = {"type": "mqtt", "topic": m["topic"], "payload": m["payload"],
                        "qos": m.get("qos", 0), "retain": m.get("retain", False), **now_fields()}
-                await self.handle_cmds(await self.engine.send(out))
+                await self.feed(out)
             elif msg.get("type") == "event":
                 ev = msg["event"]
+                if ev["event_type"] == "homeassistant_started":
+                    self.ha_started.set()
                 if ev["event_type"] == "state_changed":
                     d = ev["data"]
                     out = {"type": "state_changed", "entity_id": d["entity_id"],
@@ -398,7 +460,7 @@ class Bridge:
                 else:
                     out = {"type": "event", "event_type": ev["event_type"],
                            "data": ev.get("data", {}), **now_fields()}
-                await self.handle_cmds(await self.engine.send(out))
+                await self.feed(out)
 
     async def ticker(self) -> None:
         while True:
@@ -487,23 +549,45 @@ async def main() -> None:
         _LOG.error("%s is not a mapping of scripts (`object_id: config`): none of them is run, "
                    "keep them in HA", args.scripts)
         scripts = {}
+    # Connect, and run until the connection is lost; then connect again and
+    # start over, with a new engine and HA's current states (the runs that
+    # were in progress are lost, as HA's own are when it restarts).
+    delay = RETRY_FIRST
+    while True:
+        try:
+            await _session(url, token, args, automations, scripts)
+        except Lost as e:
+            if e.started:
+                delay = RETRY_FIRST
+            _LOG.warning("%s. Trying again in %d s", e, delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RETRY_MAX)
+
+
+async def _session(url: str, token: str, args, automations, scripts) -> None:
+    """One connection to HA with its own engine. Raises `Lost` when HA cannot
+    be reached or the connection closes, `SystemExit` on an error that
+    trying again cannot fix."""
     engine = Engine(SCRIPT_ENGINE if scripts is not None else ENGINE)
     try:
         await engine.start()
     except OSError as e:
         raise SystemExit(f"cannot start the engine {engine.path}: {e}") from None
+    progress = {"started": False}
     try:
         try:
             ws = await websockets.connect(url, max_size=None)
+        except websockets.exceptions.InvalidURI as e:
+            raise SystemExit(f"HA_URL is not a WebSocket address (ws://<host>:8123/api/websocket): "
+                             f"{_why(e)}") from None
         except (OSError, TimeoutError, websockets.exceptions.WebSocketException) as e:
-            raise SystemExit(f"cannot reach Home Assistant at {url}: {_why(e)}") from None
+            raise Lost(f"cannot reach Home Assistant at {url}: {_why(e)}") from None
         try:
             async with ws:
-                await _run(ws, engine, args, token, automations, scripts)
+                await _run(ws, engine, args, token, automations, scripts, progress)
         except (websockets.exceptions.ConnectionClosed, HAClosed) as e:
-            # no reconnect: a non-zero exit, for a restart policy to act on
-            raise SystemExit(f"the connection to Home Assistant at {url} closed: {_why(e)}. "
-                             "The bridge does not reconnect: restart it") from None
+            raise Lost(f"the connection to Home Assistant at {url} closed: {_why(e)}",
+                       progress["started"]) from None
     finally:
         await engine.stop()
 
@@ -516,7 +600,7 @@ def _why(e: BaseException) -> str:
     return str(e) or type(e).__name__
 
 
-async def _run(ws, engine: Engine, args, token: str, automations, scripts) -> None:
+async def _run(ws, engine: Engine, args, token: str, automations, scripts, progress: dict) -> None:
     json.loads(await ws.recv())  # auth_required
     await ws.send(json.dumps({"type": "auth", "access_token": token}))
     auth = json.loads(await ws.recv())
@@ -527,6 +611,7 @@ async def _run(ws, engine: Engine, args, token: str, automations, scripts) -> No
     tasks = [asyncio.create_task(bridge.reader())]
     try:
         await _start(bridge, engine, automations, scripts)
+        progress["started"] = True
         tasks.append(asyncio.create_task(bridge.ticker()))
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in tasks:
@@ -542,11 +627,36 @@ async def _run(ws, engine: Engine, args, token: str, automations, scripts) -> No
 
 
 async def _start(bridge: Bridge, engine: Engine, automations, scripts) -> None:
-    """Load the engine with HA's states and the configuration, subscribe to
-    HA's events and report what runs."""
-    states = (await bridge.request({"type": "get_states"}))["result"]
+    """Subscribe to HA's events, wait until HA has started, load the engine
+    with HA's states and the configuration, and report what runs.
+
+    The order matters. HA answers on its WebSocket early in its start-up,
+    while its integrations are still creating their entities; its own
+    automations listen only once it has started, so that they do not fire on
+    entities coming up. The bridge does the same: it reads the states only
+    after `homeassistant_started`. Subscribing before reading the states
+    means no change between the two is lost."""
+    # all events. HA allows this to admin users only; without it no event
+    # reaches the engine and no automation runs
+    sub = await bridge.request({"type": "subscribe_events"})
+    if not sub.get("success"):
+        raise SystemExit("Home Assistant refused the event subscription, so no automation would "
+                         f"run (HA_TOKEN must belong to an admin user): {sub.get('error')}")
     config = (await bridge.request({"type": "get_config"})).get("result") or {}
+    # `state` is HA's CoreState: NOT_RUNNING, STARTING, RUNNING, STOPPING, ...
+    waited = config.get("state", "RUNNING") != "RUNNING"
+    if waited:
+        _LOG.info("Home Assistant is not running yet (state %s): waiting for it to finish starting",
+                  config["state"])
+        await bridge.wait_until_started()
+        _LOG.info("Home Assistant has started")
+        config = (await bridge.request({"type": "get_config"})).get("result") or {}
     use_time_zone(config.get("time_zone"))
+    states = await bridge.get_states()
+    if waited:
+        # the engine's `homeassistant` start triggers fire on this event, as
+        # HA's do at the end of its start-up
+        bridge.backlog.insert(0, {"type": "event", "event_type": "homeassistant_started", "data": {}})
     # an automation (or script) the bridge cannot send as JSON, or leaves in
     # HA itself (`bridge_refusal`), is refused on its own, like one the engine
     # reports `unsupported`: the others still run
@@ -580,14 +690,9 @@ async def _start(bridge: Bridge, engine: Engine, automations, scripts) -> None:
     for name, reason in scripts_out:
         _LOG.warning("script %s stays in HA: %s", name, reason)
     await bridge.handle_cmds([c for c in cmds if c["type"] != "unsupported"])
+    await bridge.go_live()
     refused = [name for name, _ in autos_out]
     running = len(automations) - len(refused)
-    # all events. HA allows this to admin users only; without it no event
-    # reaches the engine and no automation runs
-    sub = await bridge.request({"type": "subscribe_events"})
-    if not sub.get("success"):
-        raise SystemExit("Home Assistant refused the event subscription, so no automation would "
-                         f"run (HA_TOKEN must belong to an admin user): {sub.get('error')}")
     # from what was sent: what stays in HA needs no subscription
     if filters := mqtt_filters(sent, init.get("scripts")):
         await bridge.subscribe_mqtt(filters)

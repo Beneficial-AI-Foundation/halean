@@ -115,6 +115,7 @@ Python 3.13+; uv installs the rest). In PowerShell, from this folder:
 
 Without uv: pip install pyyaml "websockets>=13" tzdata, then python bridge\bridge.py ...
 The bridge finds the engine in bin\ next to it.
+When Home Assistant restarts, the bridge connects again by itself and starts over.
 Docs: https://github.com/Beneficial-AI-Foundation/halean
 '@
     [IO.File]::WriteAllText("$Dist\README.txt", ($readme -replace "`r`n", "`n") + "`n")

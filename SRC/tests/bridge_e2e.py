@@ -107,6 +107,15 @@ async def run(with_scripts: bool, mqtt: bool = False, missing: bool = False) -> 
             if msg["type"] == "get_states":
                 await ws.send(json.dumps({"id": msg["id"], "type": "result", "success": True,
                                           "result": [STATE_OFF]}))
+                if mqtt:
+                    continue
+                # a change after the states were read
+                await asyncio.sleep(0.3)
+                on = {**STATE_OFF, "state": "on", "last_changed": "2026-01-01T00:00:05+00:00"}
+                await ws.send(json.dumps({"id": sub, "type": "event", "event": {
+                    "event_type": "state_changed",
+                    "data": {"entity_id": "binary_sensor.motion", "old_state": STATE_OFF,
+                             "new_state": on}}}))
             elif msg["type"] == "get_config":
                 await ws.send(json.dumps({"id": msg["id"], "type": "result", "success": True,
                                           "result": {"latitude": 52.37, "longitude": 4.89,
@@ -114,14 +123,6 @@ async def run(with_scripts: bool, mqtt: bool = False, missing: bool = False) -> 
             elif msg["type"] == "subscribe_events":
                 sub = msg["id"]
                 await ws.send(json.dumps({"id": sub, "type": "result", "success": True}))
-                if mqtt:
-                    continue
-                await asyncio.sleep(0.3)
-                on = {**STATE_OFF, "state": "on", "last_changed": "2026-01-01T00:00:05+00:00"}
-                await ws.send(json.dumps({"id": sub, "type": "event", "event": {
-                    "event_type": "state_changed",
-                    "data": {"entity_id": "binary_sensor.motion", "old_state": STATE_OFF,
-                             "new_state": on}}}))
             elif msg["type"] == "mqtt/subscribe":
                 mqtt_topics.append(msg["topic"])
                 await ws.send(json.dumps({"id": msg["id"], "type": "result", "success": True}))
