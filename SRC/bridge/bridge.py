@@ -473,8 +473,8 @@ async def main() -> None:
         raise SystemExit("set HA_URL (ws://<host>:8123/api/websocket) and HA_TOKEN "
                          "(a long-lived access token) in the environment")
     try:
-        automations = yaml.safe_load(args.automations.read_text()) or []
-        scripts = (yaml.safe_load(args.scripts.read_text()) or {}) if args.scripts else None
+        automations = yaml.safe_load(args.automations.read_text(encoding="utf-8")) or []
+        scripts = (yaml.safe_load(args.scripts.read_text(encoding="utf-8")) or {}) if args.scripts else None
     except (OSError, yaml.YAMLError) as e:
         raise SystemExit(f"cannot read the configuration: {e}") from None
     # a file of the wrong shape runs nothing of its own; the other file still runs

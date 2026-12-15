@@ -2,8 +2,8 @@
 """Pack a directory into a ZIP that is byte for byte the same on every run.
     python3 SRC/packaging/pack_zip.py <dir> <out.zip>
 The directory is stored under its own name. Entries are sorted, every entry gets the time
-SOURCE_DATE_EPOCH, modes are 755/644, symlinks are stored as links, and there are no extra
-fields or owners."""
+SOURCE_DATE_EPOCH, modes are 755/644 (Windows has no mode bits: .exe files get 755), symlinks are
+stored as links, and there are no extra fields or owners."""
 import os, stat, sys, time, zipfile
 from pathlib import Path
 
@@ -35,7 +35,7 @@ def main():
                 info.external_attr = ((stat.S_IFDIR | 0o755) << 16) | 0x10
                 z.writestr(info, b'', zipfile.ZIP_STORED)
             else:
-                info.external_attr = (stat.S_IFREG | (0o755 if m & 0o111 else 0o644)) << 16
+                info.external_attr = (stat.S_IFREG | (0o755 if m & 0o111 or p.suffix == '.exe' else 0o644)) << 16
                 z.writestr(info, p.read_bytes(), zipfile.ZIP_DEFLATED, 9)
     tmp.replace(out)
     print('Packed:', out)
