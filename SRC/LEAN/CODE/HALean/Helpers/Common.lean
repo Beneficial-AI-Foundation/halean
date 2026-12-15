@@ -273,7 +273,7 @@ the id `""` selects nothing.
 For explicit ids, HA iterates a `set` (hash order, random per process):
 HALean runs them in the order given, which is one of HA's possible orders. -/
 def selectTargets (entityIds : List String) : Target → List Nat
-  | .all => (List.range entityIds.length).filter fun i => entityIds[i]? != some ""
+  | .all => entityIds.zipIdx.filterMap fun (s, i) => if s == "" then none else some i
   | .ids ids =>
     (ids.eraseDups).filterMap fun id => if id == "" then none else entityIds.idxOf? id
 

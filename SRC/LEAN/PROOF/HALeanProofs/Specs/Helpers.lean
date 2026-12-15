@@ -18,7 +18,8 @@ theorem helpers_call_stays_in_domain : HALeanSpec.helpers_call_stays_in_domain :
 
 theorem helper_service_effects : HALeanSpec.helper_service_effects := by
   delta HALeanSpec.helper_service_effects
-  refine ⟨HALean.Helpers.setValue_in_range, HALean.Helpers.selectOption_mem, HALean.Helpers.selectIndex_zero, HALean.Helpers.selectIndex_last, ?_, ?_, ?_, HALean.Helpers.Counter.setValue_off_step, fun e => ⟨rfl, rfl, by unfold HALean.Helpers.InputBoolean.toggle; split <;> rfl⟩, ?_⟩
+  refine ⟨⟨HALean.Helpers.setValue_in_range, HALean.Helpers.selectOption_mem, HALean.Helpers.selectIndex_zero, HALean.Helpers.selectIndex_last, ?_, ?_, ?_, HALean.Helpers.Counter.setValue_off_step, fun e => ⟨rfl, rfl, by unfold HALean.Helpers.InputBoolean.toggle; split <;> rfl⟩, ?_⟩,
+    helpers_call_bridge, HALean.Helpers.service_handlers_exec⟩
   · intro e h1 h2
     exact (by
       show HALean.Helpers.Counter.clamp e.cfg (e.value + e.cfg.step) = _
@@ -42,7 +43,8 @@ theorem input_select_keeps_valid_option : HALeanSpec.input_select_keeps_valid_op
   delta HALeanSpec.input_select_keeps_valid_option; exact ⟨HALean.Helpers.InputSelect.selectOption_valid, HALean.Helpers.InputSelect.selectIndex_valid, HALean.Helpers.InputSelect.offsetIndex_valid, HALean.Helpers.InputSelect.setOptions_valid, HALean.Helpers.InputSelect.h_sel, HALean.Helpers.InputSelect.h_first, HALean.Helpers.InputSelect.h_last, HALean.Helpers.InputSelect.h_next, HALean.Helpers.InputSelect.h_prev, HALean.Helpers.InputSelect.h_opts, helpers_call_bridge⟩
 
 theorem input_select_create_valid : HALeanSpec.input_select_create_valid := by
-  delta HALeanSpec.input_select_create_valid; exact ⟨HALean.Helpers.InputSelect.create_valid, HALean.Helpers.InputSelect.state_of_valid⟩
+  delta HALeanSpec.input_select_create_valid; exact ⟨⟨HALean.Helpers.InputSelect.create_valid, HALean.Helpers.InputSelect.state_of_valid⟩,
+    HALean.Helpers.InputSelect.decode_initial⟩
 
 theorem counter_stays_in_bounds : HALeanSpec.counter_stays_in_bounds := by
   delta HALeanSpec.counter_stays_in_bounds; exact ⟨HALean.Helpers.Counter.increment_inBounds, HALean.Helpers.Counter.decrement_inBounds, HALean.Helpers.Counter.reset_inBounds, HALean.Helpers.Counter.setValue_inBounds, fun e => ⟨HALean.Helpers.Counter.cfg_inc e, HALean.Helpers.Counter.cfg_dec e, HALean.Helpers.Counter.cfg_reset e⟩, HALean.Helpers.Counter.h_inc, HALean.Helpers.Counter.h_dec, HALean.Helpers.Counter.h_reset, HALean.Helpers.Counter.h_set, helpers_call_bridge⟩

@@ -105,3 +105,32 @@
         - [counter.b, "12", {}]
         - [counter.c, "12", {}]
         - [counter.d, " 5 ", {}]
+
+# `entity_id: all` reaches only the entities of the called domain, with helpers
+# of other domains set up beside it (re-review issue 12).
+- name: all_stays_in_domain
+  steps:
+    - setup:
+        counter:
+          c: {initial: 1}
+          d: {initial: 7}
+    - setup:
+        timer:
+          t: {duration: 10}
+    - setup:
+        input_boolean:
+          b: {initial: false}
+    - call: timer.start
+      data: {entity_id: timer.t}
+    - call: counter.increment
+      data: {entity_id: all}
+    - call: input_boolean.turn_on
+      data: {entity_id: all}
+    - call: counter.set_value
+      data: {entity_id: all, value: 3}
+    - call: timer.cancel
+      data: {entity_id: all}
+    - call: counter.reset
+      data: {entity_id: all}
+    - call: input_boolean.toggle
+      data: {entity_id: all}

@@ -64,6 +64,15 @@ scripts:
   busy:
     sequence:
       - delay: 5
+  max_silent:          # a refused run is always logged at warning: other levels are refused
+    max_exceeded: silent
+    sequence: []
+  max_error:
+    max_exceeded: error
+    sequence: []
+  max_warning:         # the default, spelled out: accepted, as in HA
+    max_exceeded: WARNING
+    sequence: []
 expect_unsupported:
   - extra_key
   - Bad Slug
@@ -78,6 +87,8 @@ expect_unsupported:
   - max_one
   - bad_icon
   - trigger_condition
+  - max_silent
+  - max_error
 steps:
   - at: 1
     call: fine

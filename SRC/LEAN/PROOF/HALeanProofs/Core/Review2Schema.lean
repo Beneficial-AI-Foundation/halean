@@ -6,6 +6,7 @@ import SPEC.HALeanSpec
 import PROOF.HALeanProofs.Core.ProbatioProofs
 import PROOF.HALeanProofs.Core.ProbatioSpec
 import PROOF.HALeanProofs.Core.ServiceRegistrySpec
+import PROOF.HALeanProofs.Template.ValueSpec
 
 namespace HALean.Core
 open HALean.Template
@@ -87,8 +88,156 @@ theorem asyncCall_validates : HALeanSpec.asyncCall_validates := by
     simp [Registry.asyncCall, Registry.prepareCall, hf, hrc, hsch, hv]
 
 
+/-! ### Python's `int()` for text and floats, and float bounds (re-review, issue 11) -/
+
+theorem checkCoerce_int_iff (v w : Value) :
+    checkCoerce .int v = .ok w ↔ ∃ i, w = .int i ∧ pyInt? v = .ok (some i) := by
+  unfold checkCoerce
+  simp only [bind, Except.bind]
+  cases hp : pyInt? v with
+  | error e => simp
+  | ok r =>
+    cases r with
+    | none => simp [throw, throwThe, MonadExceptOf.throw]
+    | some i =>
+      simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq]
+      constructor
+      · rintro rfl; exact ⟨i, rfl, rfl⟩
+      · rintro ⟨j, rfl, rfl⟩; rfl
+
+theorem floatToInt?_some_iff (f : Float) (i : Int) :
+    floatToInt? f = some i ↔
+      (Float.isFinite' f = true ∧ ∃ q : Nat, i = (if (floatFrac f).1 then -(q : Int) else q) ∧
+        q * (floatFrac f).2.2 ≤ (floatFrac f).2.1 ∧ (floatFrac f).2.1 < (q + 1) * (floatFrac f).2.2) := by
+  have hd := floatFrac_den_pos f
+  unfold floatToInt?
+  by_cases hfin : Float.isFinite' f = true
+  · simp only [hfin, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, true_and]
+    constructor
+    · rintro rfl
+      exact ⟨(floatFrac f).2.1 / (floatFrac f).2.2, rfl, Nat.div_mul_le_self _ _,
+        (Nat.div_lt_iff_lt_mul hd).mp (Nat.lt_succ_self _)⟩
+    · rintro ⟨q, rfl, h1, h2⟩
+      have : (floatFrac f).2.1 / (floatFrac f).2.2 = q := by
+        apply Nat.le_antisymm
+        · exact Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hd).mpr h2)
+        · exact (Nat.le_div_iff_mul_le hd).mpr h1
+      rw [this]
+  · simp [hfin]
+
+theorem pyInt?_str_sound (s : String) (i : Int) (h : pyInt? (.str s) = .ok (some i)) :
+    PyIntSpec s.toList i := by
+  unfold pyInt? at h
+  simp only [bind, Except.bind] at h
+  cases hr : requireSafe (.str s) with
+  | error e => simp [hr] at h
+  | ok u =>
+    simp only [hr, pure, Except.pure, Except.ok.injEq] at h
+    exact (parseIntStr_iff s i).mp ((ProbatioSpec.pyIntOfStr?_iff s i).mp h).1
+
+theorem coerce_int_python :
+    (∀ (v w : Value), checkCoerce .int v = .ok w ↔ ∃ i, w = .int i ∧ pyInt? v = .ok (some i))
+    ∧ (∀ (s : String) (w : Value), checkCoerce .int (.str s) = .ok w → ∃ n, w = .int n ∧ PyIntSpec s.toList n)
+    ∧ (∀ (s : String) (n : Int), safeValue (.str s) = true → (s.toList.filter Char.isDigit).length ≤ 4300 →
+        PyIntSpec s.toList n → checkCoerce .int (.str s) = .ok (.int n))
+    ∧ (∀ (f : Float) (w : Value), checkCoerce .int (.float f) = .ok w ↔
+        (Float.isFinite' f = true ∧ ∃ q : Nat, w = .int (if (floatFrac f).1 then -(q : Int) else q) ∧
+          q * (floatFrac f).2.2 ≤ (floatFrac f).2.1 ∧ (floatFrac f).2.1 < (q + 1) * (floatFrac f).2.2)) := by
+  refine ⟨checkCoerce_int_iff, ?_, ?_, ?_⟩
+  · intro s w h
+    obtain ⟨i, rfl, hi⟩ := (checkCoerce_int_iff _ _).mp h
+    exact ⟨i, rfl, pyInt?_str_sound s i hi⟩
+  · intro s n hs hd hp
+    apply (checkCoerce_int_iff _ _).mpr
+    refine ⟨n, rfl, ?_⟩
+    have h1 : pyIntOfStr? s = some n := (ProbatioSpec.pyIntOfStr?_iff s n).mpr ⟨(parseIntStr_iff s n).mpr hp, hd⟩
+    simp [pyInt?, requireSafe, hs, h1, bind, Except.bind, pure, Except.pure]
+  · intro f w
+    rw [checkCoerce_int_iff]
+    have hp : pyInt? (.float f) = .ok (floatToInt? f) := rfl
+    rw [hp]
+    constructor
+    · rintro ⟨i, rfl, hi⟩
+      have hi' : floatToInt? f = some i := by simpa using hi
+      obtain ⟨hf, q, rfl, h1, h2⟩ := (floatToInt?_some_iff f i).mp hi'
+      exact ⟨hf, q, rfl, h1, h2⟩
+    · rintro ⟨hf, q, rfl, h1, h2⟩
+      exact ⟨_, rfl, by rw [(floatToInt?_some_iff f _).mpr ⟨hf, q, rfl, h1, h2⟩]⟩
+
+theorem port_python :
+    (∀ (s : String) (w : Value), checkPort (.str s) = .ok w → ∃ i, w = .int i ∧ PyIntSpec s.toList i)
+    ∧ (∀ (f : Float) (w : Value), checkPort (.float f) = .ok w →
+        ∃ q : Nat, w = .int (if (floatFrac f).1 then -(q : Int) else q) ∧
+          q * (floatFrac f).2.2 ≤ (floatFrac f).2.1 ∧ (floatFrac f).2.1 < (q + 1) * (floatFrac f).2.2) := by
+  constructor
+  · intro s w h
+    obtain ⟨i, rfl, -, -, hp, -, -⟩ := checkPort_exact _ _ h
+    exact ⟨i, rfl, pyInt?_str_sound s i hp⟩
+  · intro f w h
+    obtain ⟨i, rfl, -, -, hp, -, -⟩ := checkPort_exact _ _ h
+    have hp' : floatToInt? f = some i := by
+      have : pyInt? (.float f) = .ok (floatToInt? f) := rfl
+      rw [this] at hp; simpa using hp
+    obtain ⟨-, q, rfl, h1, h2⟩ := (floatToInt?_some_iff f i).mp hp'
+    exact ⟨q, rfl, h1, h2⟩
+
+theorem range_float_min (a x : Float) (mi ma : Bool) (w : Value) :
+    checkRange (some (.float a)) none mi ma (.float x) = .ok w ↔
+      (w = .float x ∧ (if mi then (a < x ∨ (x == a) = true) else a < x)) := by
+  unfold checkRange
+  cases mi <;>
+    by_cases h1 : a < x <;> by_cases h2 : (x == a) = true <;>
+    simp [rangeOk, Value.num?, minOk, numGe, numLt, numEq, h1, h2, pure, Except.pure, throw,
+      throwThe, MonadExceptOf.throw, eq_comm]
+
+theorem intCompare_gt (a b : Int) : compare a b = .gt ↔ b < a := by
+  simp only [compare, compareOfLessAndEq]
+  split
+  · simp; omega
+  · split <;> simp <;> omega
+
+theorem intCompare_eq (a b : Int) : compare a b = .eq ↔ a = b := by
+  simp only [compare, compareOfLessAndEq]
+  split
+  · simp; omega
+  · split <;> simp <;> omega
+
+theorem range_int_float_max (b : Int) (x : Float) (mi ma : Bool) (w : Value)
+    (hx : Float.isFinite' x = true) :
+    checkRange none (some (.int b)) mi ma (.float x) = .ok w ↔
+      (w = .float x ∧
+        let fl : Int := if (floatFrac x).1 then -((floatFrac x).2.1 : Int) else (floatFrac x).2.1
+        if ma then fl ≤ b * (floatFrac x).2.2 else fl < b * (floatFrac x).2.2) := by
+  have hnan : x.isNaN = false := by
+    unfold Float.isFinite' at hx; revert hx; cases x.isNaN <;> simp
+  have hinf : x.isInf = false := by
+    unfold Float.isFinite' at hx; revert hx; cases x.isInf <;> simp
+  have hc : cmpIntFloat b x = compare (b * (floatFrac x).2.2)
+      (if (floatFrac x).1 then -((floatFrac x).2.1 : Int) else (floatFrac x).2.1) := by
+    simp [cmpIntFloat, hnan, hinf]
+  have hn : ((none : Option Value).isNone && (some (Value.int b)).isNone) = false := rfl
+  unfold checkRange
+  simp only [hn, Bool.false_eq_true, ite_false, Value.num?]
+  generalize (if (floatFrac x).1 then -((floatFrac x).2.1 : Int) else ((floatFrac x).2.1 : Int)) = fl at hc ⊢
+  generalize (b * ((floatFrac x).2.2 : Int)) = bd at hc ⊢
+  have hr : rangeOk none (some (.int b)) mi ma (.f x) = true ↔ (if ma then fl ≤ bd else fl < bd) := by
+    cases ma <;>
+      simp [rangeOk, Value.num?, maxOk, numGe, numLt, numEq, hnan, hc, intCompare_gt, intCompare_eq] <;>
+      omega
+  by_cases h : rangeOk none (some (.int b)) mi ma (.f x) = true
+  · simp only [h, ite_true, pure, Except.pure, Except.ok.injEq]
+    have := hr.mp h
+    constructor
+    · rintro rfl; exact ⟨rfl, this⟩
+    · rintro ⟨rfl, _⟩; rfl
+  · simp only [h]
+    constructor
+    · intro h'; cases h'
+    · rintro ⟨_, h2⟩
+      exact absurd (hr.mpr h2) h
+
 theorem coerce_int_value : (HALeanSpec.coerce_int_value) := by
-  refine ⟨fun i => rfl, fun b => rfl, ?_, fun xs w => ?_, ?_⟩
+  refine ⟨⟨fun i => rfl, fun b => rfl, ?_, fun xs w => ?_, ?_⟩, coerce_int_python⟩
   · intro w h
     have : checkCoerce .int .none = .error (inv "expected int") := rfl
     rw [this] at h; cases h

@@ -321,23 +321,54 @@ def optDuration (j : Json) (k : String) : D (Option Nat) :=
   | some v => some <$> durationMs v
 
 
+/-- `cv.entity_domain(domains)` on a text: `cv.entity_ids` (split at commas, each piece
+stripped, lower-cased and checked by `cv.entity_id`), exactly one id, and its domain is one of
+`domains`. The result is the lower-cased id. -/
+def cvEntityDomain (domains : List String) (s : String) : D String :=
+  match s.splitOn "," with
+  | [x] => do
+    let e ← cvEntityIdStr x.trim
+    match e.splitOn "." with
+    | d :: _ =>
+      if domains.contains d then pure e
+      else throw s!"Entity ID '{e}' does not belong to domain '{domains}'"
+    | [] => throw s!"Entity ID {s} is an invalid entity ID"
+  | xs => throw s!"Expected exactly 1 entity, got {xs.length}"
+
+/-- The entity domains of a `numeric_state` threshold (`NUMERIC_STATE_THRESHOLD_SCHEMA`). -/
+def NUMERIC_BOUND_DOMAINS : List String := ["input_number", "number", "sensor", "zone"]
+
+/-- The entity domains of a time condition's `before` / `after` (`TIME_CONDITION_SCHEMA`). -/
+def TIME_BOUND_DOMAINS : List String := ["input_datetime", "time", "sensor"]
+
+/-- The entity domains of a time trigger's `at` (`_TIME_TRIGGER_ENTITY`). -/
+def TIME_TRIGGER_DOMAINS : List String := ["input_datetime", "sensor"]
+
+/-- `below` / `above` (`NUMERIC_STATE_THRESHOLD_SCHEMA`): absent is no bound; a number, or a
+text Python's `float()` reads; else an entity id of one of `NUMERIC_BOUND_DOMAINS`, lower-cased.
+An explicit `null` is refused, as in HA (never "no bound"). -/
 def bound? (j : Json) (k : String) : D (Option Bound) :=
   match field? j k with
-  | none | some .null => pure none
+  | none => pure none
   | some (.num n) => pure (some (.num n.toFloat))
   | some (.str s) =>
     match parsePyFloatStr s with
     | some f => pure (some (.num f))  -- vol.Coerce(float) accepts numeric strings
-    | none => if s.contains '.' then pure (some (.entity s))
-              else throw s!"invalid {k}: {s}"
+    | none =>
+      match cvEntityDomain NUMERIC_BOUND_DOMAINS s with
+      | .ok e => pure (some (.entity e))
+      | .error m => throw s!"invalid {k}: {s} ({m})"
   | some v => throw s!"invalid {k}: {v.compress}"
 
-/-- A `before`/`after` text: a time of day, or an entity id (it contains a dot). -/
+/-- A `before`/`after` text: a time of day, or an entity id of one of `TIME_BOUND_DOMAINS`,
+lower-cased and checked as `cv.entity_domain` does. -/
 def timeBoundStr (k : String) (s : String) : D (Option TimeBound) :=
   match Template.parseTimeSeconds s with
   | some sec => pure (some (.fixed (sec * 1000000)))
-  | none => if s.contains '.' then pure (some (.entity s))
-            else throw s!"invalid {k}: {s}"
+  | none =>
+    match cvEntityDomain TIME_BOUND_DOMAINS s with
+    | .ok e => pure (some (.entity e))
+    | .error m => throw s!"invalid {k}: {s} ({m})"
 
 /-- `before` / `after` of a time condition: absent is no bound; a value that is not text is
 refused (the schema is `vol.Any(vol.All(str, entity), cv.time)`; an unquoted `22:00:00` that
@@ -510,7 +541,16 @@ def noTemplate (j : Json) (k : String) : D Unit :=
   if has j k then throw s!"'{k}' (templates) is not supported" else pure ()
 
 partial def decodeCondition (j : Json) (nm : List String := TEMPLATE_VARS) : D Condition := do
-  if !(← isEnabled j) then return .disabled
+  if !(← isEnabled j) then
+    -- HA's schema checks a disabled condition too (`enabled` is read only when it runs): a
+    -- disabled time condition goes through the same readers as an enabled one
+    if str? j "condition" == some "time" then
+      if !has j "before" && !has j "after" && !has j "weekday" then
+        throw "must contain at least one of before, after, weekday."
+      discard (timeBound? j "before")
+      discard (timeBound? j "after")
+      discard (weekday? j)
+    return .disabled
   -- shorthand `- and: [...]`, `- or: [...]`, `- not: [...]`
   for k in ["and", "or", "not"] do
     if !has j "condition" then
@@ -564,9 +604,17 @@ partial def decodeCondition (j : Json) (nm : List String := TEMPLATE_VARS) : D C
       | some v => throw s!"value must be one of ['all', 'any'] for dictionary value @ data['match']: {v.compress}"
     return .state ids states forP (str? j "attribute") matchAny
   | "numeric_state" =>
+    -- `has_at_least_one_key(below, above)`: a condition with no threshold is refused, never
+    -- "always true"
+    if !has j "below" && !has j "above" then
+      throw "must contain at least one of below, above."
     return .numericState (← entityIds j) (← bound? j "below") (← bound? j "above")
       (str? j "attribute") (← valueTemplate? j nm)
-  | "time" => return .time (← timeBound? j "before") (← timeBound? j "after") (← weekday? j)
+  | "time" =>
+    -- `has_at_least_one_key(before, after, weekday)`
+    if !has j "before" && !has j "after" && !has j "weekday" then
+      throw "must contain at least one of before, after, weekday."
+    return .time (← timeBound? j "before") (← timeBound? j "after") (← weekday? j)
   | "trigger" => return .trigger (← strList ((field? j "id").getD .null))
   | "template" =>
     match field? j "value_template" with
@@ -811,6 +859,12 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
       -- (`cv.match_all`) with one
       if !has j "attribute" then
         for k in keys do strOrStrListOrNone j k
+      -- `probatio.Exclusive(CONF_FROM, CONF_FROM)` / `Exclusive(CONF_NOT_FROM, CONF_FROM)`, and the
+      -- same for `to`: both keys of a pair present is refused, whatever their values
+      if has j "from" && has j "not_from" then
+        throw "two or more values in the same group of exclusion 'from' @ data[<from>]"
+      if has j "to" && has j "not_to" then
+        throw "two or more values in the same group of exclusion 'to' @ data[<to>]"
       attrKey j
       pure <| TriggerKind.state ids (stateMatch j "from" "not_from") (stateMatch j "to" "not_to")
         (keys.all fun k => !has j k) (str? j "attribute") (← forPeriod? j "for" (tnm ++ ["trigger"]))
@@ -823,17 +877,19 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
         (← forPeriod? j "for" (tnm ++ ["trigger"])) (← valueTemplate? j (tnm ++ ["trigger"]))
     | "time" => do
       -- `_TIME_TRIGGER_ENTITY`: an entity of domain input_datetime or sensor
-      let timeEntity (s : String) : Bool :=
-        match s.splitOn "." with
-        | [d, o] => (d == "input_datetime" || d == "sensor") && !o.isEmpty
-        | _ => false
+      -- (`cv.entity_domain`: lower-cased and checked like every entity id)
+      let timeEntity (s : String) : D String :=
+        match cvEntityDomain TIME_TRIGGER_DOMAINS s with
+        | .ok e => pure e
+        | .error m => throw s!"time trigger entity must be input_datetime or sensor: {s} ({m})"
       -- `_TIME_AT_SCHEMA`: `cv.time`, else an entity
       let timeAt (s : String) : D (Sum Nat (String × Int)) :=
         match Template.parseTimeSeconds s with
         | some sec => pure (Sum.inl sec)
         | none =>
-          if timeEntity s then pure (Sum.inr (s, (0 : Int)))
-          else throw s!"invalid time trigger 'at: {s}'"
+          match cvEntityDomain TIME_TRIGGER_DOMAINS s with
+          | .ok e => pure (Sum.inr (e, (0 : Int)))
+          | .error m => throw s!"invalid time trigger 'at: {s}' ({m})"
       let items ← (ensureList ((field? j "at").getD .null)).mapM fun v => match v with
         | .str s =>
           if Template.isTemplateString s then do
@@ -856,7 +912,7 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
           else timeAt s
         | .obj _ => do
           let some eid := str? v "entity_id" | throw "time trigger 'at' needs an entity_id"
-          if !timeEntity eid then throw s!"time trigger entity must be input_datetime or sensor: {eid}"
+          let eid ← timeEntity eid
           let off ← match field? v "offset" with
             | none => pure 0
             | some o => match cvTimePeriod (Template.Value.ofJson o) with
@@ -1111,8 +1167,13 @@ def cvBoolField (j : Json) (k : String) : D Bool :=
     | none => throw s!"invalid boolean value {v.compress} at '{k}'"
 
 partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Option Action) := do
-  if !(← isEnabled j) then return none
+  let enabled ← isEnabled j
+  -- read before `enabled` is looked at: HA's schema checks a disabled action's
+  -- `continue_on_error` (and a disabled `stop`'s `error`) too
   let coe ← cvBoolField j "continue_on_error"
+  if !enabled then
+    if (str? j "stop").isSome then discard (cvBoolField j "error")
+    return none
   let wrap (a : Action) : Option Action := some (if coe then .continueOnError a else a)
   let seq (k : String) : D (List Action) := do
     let xs ← (ensureList ((field? j k).getD .null)).mapM (decodeAction · nm)
@@ -1227,6 +1288,9 @@ partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Opt
     -- branch
     let branches ← (ensureList ps).mapM fun b => do
       if has b "sequence" && !(has b "action" || has b "service") then
+        -- the wrapper's `continue_on_error` is checked (`SCRIPT_ACTION_BASE_SCHEMA`), not used:
+        -- HA runs the branch's `sequence` only
+        discard (cvBoolField b "continue_on_error")
         if !(← isEnabled b .truthy) then return []
         seqOf ((field? b "sequence").getD .null)
       else
@@ -1366,12 +1430,14 @@ def decodeAutomation (j : Json) (listNo : Nat := 0) (entityId : Option String :=
   -- the actions also see the run's `context` (`Script.async_run` sets it after
   -- the variables are rendered and the conditions checked)
   let acts ← (ensureList (pick "actions" "action")).mapM (decodeAction · (nm ++ ["context"]))
-  let mode ← match str? j "mode" with
-    | none | some "single" => pure Mode.single
-    | some "restart" => pure .restart
-    | some "queued" => pure .queued
-    | some "parallel" => pure .parallel
-    | some m => throw s!"unknown mode {m}"
+  -- `vol.In(SCRIPT_MODE_CHOICES)`: absent is `single`; a value that is not one of the four
+  -- texts (`null`, `true`, `5`) is refused, never read as `single`
+  let mode ← match field? j "mode" with
+    | none | some (.str "single") => pure Mode.single
+    | some (.str "restart") => pure .restart
+    | some (.str "queued") => pure .queued
+    | some (.str "parallel") => pure .parallel
+    | some m => throw s!"value must be one of ['parallel', 'queued', 'restart', 'single'] for dictionary value @ data['mode'], got {m.compress}"
   let maxRuns ← match field? j "max" with
     | none => pure 10
     | some v => match maxRunsOf v with

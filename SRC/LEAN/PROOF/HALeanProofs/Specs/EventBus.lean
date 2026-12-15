@@ -34,4 +34,7 @@ theorem snapshot_match_all : HALeanSpec.snapshot_match_all := by
 theorem unsub_keeps_others : HALeanSpec.unsub_keeps_others := by
   delta HALeanSpec.unsub_keeps_others; exact HALean.Core.EventBus.unsub_keeps_others
 
+theorem once_leaves_table : HALeanSpec.once_leaves_table := by
+  delta HALeanSpec.once_leaves_table; exact HALean.Core.EventBus.once_leaves_table
+
 end HALeanProofs

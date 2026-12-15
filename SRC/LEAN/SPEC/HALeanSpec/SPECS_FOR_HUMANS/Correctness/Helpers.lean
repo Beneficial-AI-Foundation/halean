@@ -16,23 +16,19 @@ import SPEC.HALeanSpec.Definitions.ServiceRegistry
 import SPEC.HALeanSpec.Definitions.Text
 import SPEC.HALeanSpec.SECONDARY_SPECS.Helpers
 
-namespace HALean.Helpers.InputBoolean
-open HALean.Core HALean.Template
-
-
-end HALean.Helpers.InputBoolean
-
 namespace HALean.Helpers.InputNumber
 open HALean.Core HALean.Template
 
 /--PRIMARY SPEC
 For a number helper (`input_number`): after a successful `set_value`, `increment` or `decrement`,
 the value is not below the minimum and not above the maximum, and the settings are unchanged. A
-`set_value` below the minimum or above the maximum is refused with an `Invalid` error. (A value
-that is not a number, NaN, is neither below nor above, as in Home Assistant.) The three services
-run exactly these functions: on success they write the new entity, on an error they leave the
-entity unchanged, write nothing and raise the error to the caller; and a service call that
-targets one helper entity (`helpers_call_bridge`) runs that service's handler on it.
+`set_value` below the minimum or above the maximum is refused with an `Invalid` error. (A value that
+is not a number, NaN, is neither below nor above, as in Home Assistant.) The three services run
+exactly these functions, with the arguments the service schema has validated (a `value` is always a
+number): on success they write the new entity, on an error they leave the entity unchanged, write
+nothing and raise the error to the caller; and a service call whose `entity_id` names one entity of
+the called domain, once the schema has accepted its data (`helpers_call_bridge`), runs that
+service's handler on it.
 -/
 def _root_.HALeanSpec.input_number_stays_in_range : Prop :=
   (∀ {e e' : Entity} {v : Float} (h : setValue e v = .ok e'),
@@ -71,9 +67,9 @@ For a selection helper (`input_select`): after a successful `select_option`,
 options, which are unchanged. After a successful `set_options` with a non-empty list, the current
 option is one of the new options. Each service runs exactly the function of that name with the
 validated arguments (`select_last` runs the selection of the last option, and so on): on success it
-writes the new entity, on an error it leaves the entity unchanged and writes nothing; and a
-service call that targets one helper entity (`helpers_call_bridge`) runs that service's handler
-on it.
+writes the new entity, on an error it leaves the entity unchanged and writes nothing; and a service
+call whose `entity_id` names one entity of the called domain, once the schema has accepted its data
+(`helpers_call_bridge`), runs that service's handler on it.
 -/
 def _root_.HALeanSpec.input_select_keeps_valid_option : Prop :=
   (∀ {e e' : Entity} {o : String} (h : selectOption e o = .ok e'),
@@ -114,15 +110,20 @@ open HALean.Core HALean.Template
 /--PRIMARY SPEC
 A selection helper created from settings with at least one option, and an initial option (if any)
 among them, starts with its current option among the options, whether or not a previous state is
-restored. Whenever the current option is among the options, the helper's state is that option
-(so it is `unknown` only when an option is itself named `unknown`); it never falls back to
-`unknown`.
+restored. Config validation refuses an initial option that is not among the options, so every
+accepted configuration meets the second condition. (That the schema refuses an empty option list,
+and that setup creates each helper this way, are tested, not proved.) Whenever the current option is
+among the options, the helper's state is that option (so it is `unknown` only when an option is
+itself named `unknown`); it never falls back to `unknown`.
 -/
 def _root_.HALeanSpec.input_select_create_valid : Prop :=
-  (∀ (cfg : InputSelect.Config) (last : Option String) (hne : cfg.options ≠ []) (hi : ∀ i, cfg.initial = some i → i ∈ cfg.options),
-    (InputSelect.Entity.create cfg last).Valid)
-  ∧ (∀ {e : Entity} (h : e.Valid),
-    e.state = e.current)
+  ((∀ (cfg : InputSelect.Config) (last : Option String) (hne : cfg.options ≠ []) (hi : ∀ i, cfg.initial = some i → i ∈ cfg.options),
+     (InputSelect.Entity.create cfg last).Valid)
+   ∧ (∀ {e : Entity} (h : e.Valid),
+     e.state = e.current))
+  -- config validation: an accepted `initial` is one of the (de-duplicated) options
+  ∧ (∀ (id : String) (v : Value) (cfg : InputSelect.Config) (w : Option String),
+      InputSelect.decode id v = .ok (cfg, w) → ∀ i, cfg.initial = some i → i ∈ cfg.options)
 
 end HALean.Helpers.InputSelect
 
@@ -131,12 +132,14 @@ open HALean.Core HALean.Template
 
 /--PRIMARY SPEC
 For a counter helper whose minimum is not above its maximum: `increment`, `decrement` and `reset`
-leave the value within the bounds that are set, and keep the counter's own settings (its minimum
-and maximum). A successful `set_value` (whatever the bounds) stores exactly the requested value,
-which is within the bounds, and leaves the settings unchanged. (A new counter may start outside
-its bounds, as in Home Assistant.) The services run exactly these functions and write the result;
-an error from `set_value` leaves the counter unchanged; and a service call that targets one helper
-entity (`helpers_call_bridge`) runs that service's handler on it.
+leave the value within the bounds that are set, and keep the counter's own settings (its minimum and
+maximum). A successful `set_value` (whatever the bounds) stores exactly the requested value, which
+is within the bounds, and leaves the settings unchanged. (A new counter may start outside its
+bounds, as in Home Assistant.) The services run exactly these functions, with the arguments the
+service schema has validated (a `value` is always a whole number), and write the result; an error
+from `set_value` leaves the counter unchanged; and a service call whose `entity_id` names one entity
+of the called domain, once the schema has accepted its data (`helpers_call_bridge`), runs that
+service's handler on it.
 -/
 def _root_.HALeanSpec.counter_stays_in_bounds : Prop :=
   (∀ (e : Entity) (hc : e.cfg.Consistent),
@@ -167,15 +170,15 @@ namespace HALean.Helpers.Timer
 open HALean.Core HALean.Template
 
 /--PRIMARY SPEC
-Cancelling or finishing a timer that is running or paused leaves it idle, with nothing scheduled, no remaining time and no
-end time, set back to its configured duration, and its callback is never due. This holds for the
-`cancel` and `finish` services of a timer that is not idle (an idle timer is left as it is, with
-no event and no write) and for the callback that runs when the timer ends (`_async_finished`), and
-the timer's own settings do not change. The timer invariant (an idle timer is at rest, and a
-scheduled callback belongs to an active timer with an end time) is established by creating a timer
-and kept by every service and by the callback; a timer at rest never has its callback due. A
-service call that targets one helper entity (`helpers_call_bridge`) runs that service's handler on
-it.
+Cancelling or finishing a timer that is running or paused leaves it idle, with nothing scheduled, no
+remaining time and no end time, set back to its configured duration, and its callback is never due.
+This holds for the `cancel` and `finish` services of a timer that is not idle (an idle timer is left
+as it is, with no event and no write) and for the callback that runs when the timer ends
+(`_async_finished`), and the timer's own settings do not change. The timer invariant (an idle timer
+is at rest, and a scheduled callback belongs to an active timer with an end time) is established by
+creating a timer and kept by every service and by the callback; a timer at rest never has its
+callback due. A service call whose `entity_id` names one entity of the called domain, once the
+schema has accepted its data (`helpers_call_bridge`), runs that service's handler on it.
 -/
 def _root_.HALeanSpec.timer_idle_after_cancel : Prop :=
   (∀ (e : Entity), HALeanSpec.TimerAtRest (toIdle e) ∧ (toIdle e).cfg = e.cfg)
@@ -201,46 +204,136 @@ namespace HALean.Helpers
 open HALean.Core HALean.Template
 
 /--PRIMARY SPEC
-A helper service call changes only entities of the called domain (timers of other domains may
-still finish on the clock tick that follows every call): in particular `entity_id: all` does not
-reach entities of other domains.
+A helper service call leaves every entity of another domain unchanged, with one exception: a timer
+of another domain that is due finishes, exactly as its scheduled callback finishes it (a call that
+passes validation ends with a clock tick). In particular `entity_id: all` does not reach entities of
+other domains.
 -/
 def _root_.HALeanSpec.helpers_call_stays_in_domain : Prop :=
   ∀ (h h' : Helpers) (d s : String) (data : List (String × Value)) (now : Int)
     (outs : List Out) (err : Option HALean.Helpers.PyErr),
     h.call d s data now = .ok h' outs err →
-    ∀ (i : Nat) (x : Ent), h.entities[i]? = some x → x.domain ≠ d.toLower → x.domain ≠ Timer.DOMAIN →
-      h'.entities[i]? = some x
+    ∀ (i : Nat) (x : Ent), h.entities[i]? = some x → x.domain ≠ d.toLower →
+      h'.entities[i]? = some x ∨
+      ∃ t, x = .timer t ∧ t.due now = true ∧ h'.entities[i]? = some (.timer (Timer.finished.exec t).1)
 
 /--PRIMARY SPEC
-An in-range input_number `set_value` stores exactly the value; input_select `select_option`
-selects the requested option and `select_first`/`select_last` the first/last one; away from its
-bounds a counter's `increment`/`decrement` move by the step and `reset` restores `initial`, and a
-`set_value` off the step is refused; input_boolean services keep the settings; without `initial`
-an input_select keeps a restored option that is still valid.
+An in-range input_number `set_value` stores exactly the value; input_select `select_option` selects
+the requested option and `select_first`/`select_last` the first/last one; away from its bounds a
+counter's `increment`/`decrement` move by the step and `reset` restores `initial`, and a `set_value`
+off the step is refused; input_boolean services keep the settings; without `initial` an input_select
+keeps a restored option that is still valid (this clause is about creating the entity,
+`Entity.create`). Each of these services runs exactly that function and writes the result, and a
+service call whose `entity_id` names one entity of the called domain, once the schema has accepted
+its data (`helpers_call_bridge`), runs that service's handler on it.
 -/
 def _root_.HALeanSpec.helper_service_effects : Prop :=
-  (∀ (e : InputNumber.Entity) (v : Float), ¬ (v < e.cfg.min) → ¬ (v > e.cfg.max) →
-    InputNumber.setValue e v = .ok { e with value := v })
-  ∧ (∀ (e : InputSelect.Entity) (o : String), o ∈ e.options →
-    InputSelect.selectOption e o = .ok { e with current := o })
-  ∧ (∀ (e : InputSelect.Entity) (x : String) (xs : List String), e.options = x :: xs →
-    InputSelect.selectIndex e 0 = .ok { e with current := x })
-  ∧ (∀ (e : InputSelect.Entity) (hne : e.options ≠ []),
-    InputSelect.selectIndex e (-1) = .ok { e with current := e.options.getLast hne })
-  ∧ (∀ (e : Counter.Entity), (∀ M, e.cfg.maximum = some M → e.value + e.cfg.step ≤ M) →
-      (∀ m, e.cfg.minimum = some m → m ≤ e.value + e.cfg.step) →
-      (Counter.increment e).value = e.value + e.cfg.step)
-  ∧ (∀ (e : Counter.Entity), (∀ M, e.cfg.maximum = some M → e.value - e.cfg.step ≤ M) →
-      (∀ m, e.cfg.minimum = some m → m ≤ e.value - e.cfg.step) →
-      (Counter.decrement e).value = e.value - e.cfg.step)
-  ∧ (∀ (e : Counter.Entity), (∀ M, e.cfg.maximum = some M → e.cfg.initial ≤ M) →
-      (∀ m, e.cfg.minimum = some m → m ≤ e.cfg.initial) →
-      (Counter.reset e).value = e.cfg.initial)
-  ∧ (∀ (e : Counter.Entity) (v : Int), v % e.cfg.step ≠ 0 → ∃ err, Counter.setValue e v = .error err)
-  ∧ (∀ (e : InputBoolean.Entity), (InputBoolean.turnOn e).cfg = e.cfg ∧
-      (InputBoolean.turnOff e).cfg = e.cfg ∧ (InputBoolean.toggle e).cfg = e.cfg)
-  ∧ (∀ (cfg : InputSelect.Config) (s : String), cfg.initial = none → s ∈ cfg.options →
-      (InputSelect.Entity.create cfg (some s)).current = s)
+  ((∀ (e : InputNumber.Entity) (v : Float), ¬ (v < e.cfg.min) → ¬ (v > e.cfg.max) →
+     InputNumber.setValue e v = .ok { e with value := v })
+   ∧ (∀ (e : InputSelect.Entity) (o : String), o ∈ e.options →
+     InputSelect.selectOption e o = .ok { e with current := o })
+   ∧ (∀ (e : InputSelect.Entity) (x : String) (xs : List String), e.options = x :: xs →
+     InputSelect.selectIndex e 0 = .ok { e with current := x })
+   ∧ (∀ (e : InputSelect.Entity) (hne : e.options ≠ []),
+     InputSelect.selectIndex e (-1) = .ok { e with current := e.options.getLast hne })
+   ∧ (∀ (e : Counter.Entity), (∀ M, e.cfg.maximum = some M → e.value + e.cfg.step ≤ M) →
+       (∀ m, e.cfg.minimum = some m → m ≤ e.value + e.cfg.step) →
+       (Counter.increment e).value = e.value + e.cfg.step)
+   ∧ (∀ (e : Counter.Entity), (∀ M, e.cfg.maximum = some M → e.value - e.cfg.step ≤ M) →
+       (∀ m, e.cfg.minimum = some m → m ≤ e.value - e.cfg.step) →
+       (Counter.decrement e).value = e.value - e.cfg.step)
+   ∧ (∀ (e : Counter.Entity), (∀ M, e.cfg.maximum = some M → e.cfg.initial ≤ M) →
+       (∀ m, e.cfg.minimum = some m → m ≤ e.cfg.initial) →
+       (Counter.reset e).value = e.cfg.initial)
+   ∧ (∀ (e : Counter.Entity) (v : Int), v % e.cfg.step ≠ 0 → ∃ err, Counter.setValue e v = .error err)
+   ∧ (∀ (e : InputBoolean.Entity), (InputBoolean.turnOn e).cfg = e.cfg ∧
+       (InputBoolean.turnOff e).cfg = e.cfg ∧ (InputBoolean.toggle e).cfg = e.cfg)
+   ∧ (∀ (cfg : InputSelect.Config) (s : String), cfg.initial = none → s ∈ cfg.options →
+       (InputSelect.Entity.create cfg (some s)).current = s))
+  -- a call that names one entity of the called domain runs that service's handler on it
+  ∧ HALeanSpec.helpers_call_bridge
+  -- the input_boolean services run `turnOn`/`turnOff`/`toggle` and write the state
+  ∧ (∀ (e : InputBoolean.Entity) (args : List (String × Value)),
+      (InputBoolean.handle "turn_on" args).exec e =
+        (InputBoolean.turnOn e, [.write (InputBoolean.turnOn e).entityId (InputBoolean.turnOn e).state (InputBoolean.turnOn e).attrs false], none))
+  ∧ (∀ (e : InputBoolean.Entity) (args : List (String × Value)),
+      (InputBoolean.handle "turn_off" args).exec e =
+        (InputBoolean.turnOff e, [.write (InputBoolean.turnOff e).entityId (InputBoolean.turnOff e).state (InputBoolean.turnOff e).attrs false], none))
+  ∧ (∀ (e : InputBoolean.Entity) (args : List (String × Value)),
+      (InputBoolean.handle "toggle" args).exec e =
+        (InputBoolean.toggle e, [.write (InputBoolean.toggle e).entityId (InputBoolean.toggle e).state (InputBoolean.toggle e).attrs false], none))
+  -- input_number `set_value`, input_select `select_option`/`select_first`/`select_last`
+  ∧ (∀ (e : InputNumber.Entity) (args : List (String × Value)) (v : Float), lk args "value" = some (.float v) →
+      (InputNumber.handle "set_value" args).exec e =
+        match InputNumber.setValue e v with
+        | .ok e' => (e', [.write e'.entityId e'.state e'.attrs false], none)
+        | .error err => (e, [], some err))
+  ∧ (∀ (e : InputSelect.Entity) (args : List (String × Value)) (o : String), lkStr args "option" = some o →
+      (InputSelect.handle "select_option" args).exec e = HALeanSpec.selectOutcome (InputSelect.selectOption e o) e)
+  ∧ (∀ (e : InputSelect.Entity) (args : List (String × Value)),
+      (InputSelect.handle "select_first" args).exec e = HALeanSpec.selectOutcome (InputSelect.selectIndex e 0) e)
+  ∧ (∀ (e : InputSelect.Entity) (args : List (String × Value)),
+      (InputSelect.handle "select_last" args).exec e = HALeanSpec.selectOutcome (InputSelect.selectIndex e (-1)) e)
+  -- counter `increment`/`decrement`/`reset`/`set_value`
+  ∧ (∀ (e : Counter.Entity) (args : List (String × Value)),
+      (Counter.handle "increment" args).exec e =
+        (Counter.increment e, [.write (Counter.increment e).entityId (Counter.increment e).state (Counter.increment e).attrs false], none))
+  ∧ (∀ (e : Counter.Entity) (args : List (String × Value)),
+      (Counter.handle "decrement" args).exec e =
+        (Counter.decrement e, [.write (Counter.decrement e).entityId (Counter.decrement e).state (Counter.decrement e).attrs false], none))
+  ∧ (∀ (e : Counter.Entity) (args : List (String × Value)),
+      (Counter.handle "reset" args).exec e =
+        (Counter.reset e, [.write (Counter.reset e).entityId (Counter.reset e).state (Counter.reset e).attrs false], none))
+  ∧ (∀ (e : Counter.Entity) (args : List (String × Value)) (v : Int), lk args "value" = some (.int v) →
+      (Counter.handle "set_value" args).exec e =
+        match Counter.setValue e v with
+        | .ok e' => (e', [.write e'.entityId e'.state e'.attrs false], none)
+        | .error err => (e, [], some err))
+
+end HALean.Helpers
+
+namespace HALean.Helpers.InputBoolean
+open HALean.Core HALean.Template
+
+/--PRIMARY SPEC
+For an on/off helper (`input_boolean`): toggling twice gives back the same helper, and toggling
+always changes its state; turning it on (or off) twice is the same as once, and afterwards its
+state is `on` (or `off`). The `toggle`, `turn_on` and `turn_off` services run exactly these
+functions and write the new state, and a service call that targets one helper entity
+(`helpers_call_bridge`) runs that service's handler on it.
+-/
+def _root_.HALeanSpec.input_boolean_services : Prop :=
+  (∀ (e : Entity),
+    toggle (toggle e) = e)
+  ∧ (∀ (e : Entity),
+    (toggle e).state ≠ e.state)
+  ∧ (∀ (e : Entity),
+    turnOn (turnOn e) = turnOn e)
+  ∧ (∀ (e : Entity),
+    turnOff (turnOff e) = turnOff e)
+  ∧ (∀ (e : Entity),
+    (turnOn e).state = "on")
+  ∧ (∀ (e : Entity),
+    (turnOff e).state = "off")
+  ∧ (∀ (e : Entity) (args : List (String × Value)),
+      (handle "toggle" args).exec e = (toggle e, [.write (toggle e).entityId (toggle e).state (toggle e).attrs false], none))
+  ∧ (∀ (e : Entity) (args : List (String × Value)),
+      (handle "turn_on" args).exec e = (turnOn e, [.write (turnOn e).entityId (turnOn e).state (turnOn e).attrs false], none))
+  ∧ (∀ (e : Entity) (args : List (String × Value)),
+      (handle "turn_off" args).exec e = (turnOff e, [.write (turnOff e).entityId (turnOff e).state (turnOff e).attrs false], none))
+  ∧ HALeanSpec.helpers_call_bridge
+
+end HALean.Helpers.InputBoolean
+
+namespace HALean.Helpers
+open HALean.Core HALean.Template
+
+/--PRIMARY SPEC
+When a helper service is called with `entity_id: all`, the entities it runs on are only the ones
+of the called domain: no index it selects holds the empty id, which stands for an entity of another
+domain.
+-/
+def _root_.HALeanSpec.selectTargets_all_in_domain : Prop :=
+  ∀ (ids : List String) (i : Nat), i ∈ selectTargets ids .all → ids[i]? ≠ some ""
 
 end HALean.Helpers

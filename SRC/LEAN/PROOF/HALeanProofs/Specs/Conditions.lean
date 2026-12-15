@@ -40,11 +40,12 @@ theorem automation_conditions_exact : HALeanSpec.automation_conditions_exact := 
 
 theorem script_conditions_exact : HALeanSpec.script_conditions_exact := by
   delta HALeanSpec.script_conditions_exact
-  exact ⟨⟨HALean.Automation.testConditions_true_iff, HALean.Automation.testConditions_false_iff⟩,
+  exact ⟨⟨⟨HALean.Automation.testConditions_true_iff, HALean.Automation.testConditions_false_iff⟩,
     fun ctx r cs th el as c rest h => HALean.Automation.step_if_exact ctx r cs th el as c rest h,
     fun ctx r opts dflt as c rest h => HALean.Automation.step_choose_exact ctx r opts dflt as c rest h,
     fun ctx r i cs body c ov rest h hc => HALean.Automation.step_while_exit ctx r i cs body c ov rest h hc,
-    fun ctx r i cs body c ov rest h hi hc => HALean.Automation.step_until_exit ctx r i cs body c ov rest h hi hc⟩
+    fun ctx r i cs body c ov rest h hi hc => HALean.Automation.step_until_exit ctx r i cs body c ov rest h hi hc⟩,
+    HALean.Automation.step_if_coe, HALean.Automation.step_choose_coe⟩
 
 theorem timeBound_refuses_nonstring : HALeanSpec.timeBound_refuses_nonstring := by
   delta HALeanSpec.timeBound_refuses_nonstring
@@ -52,6 +53,6 @@ theorem timeBound_refuses_nonstring : HALeanSpec.timeBound_refuses_nonstring := 
 
 theorem continue_on_error_cv_boolean : HALeanSpec.continue_on_error_cv_boolean := by
   delta HALeanSpec.continue_on_error_cv_boolean
-  exact HALean.Automation.cvBoolField_iff
+  exact ⟨HALean.Automation.cvBoolField_iff, HALean.Automation.cvBoolean_table⟩
 
 end HALeanProofs

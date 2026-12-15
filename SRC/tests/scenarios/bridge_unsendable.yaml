@@ -1,0 +1,27 @@
+# A value JSON cannot carry (re-review issue 1). PyYAML reads `2026-10-04` as a
+# date and `.nan` as NaN; HA accepts both in `event_data`. The bridge
+# (`protocol_automations`) leaves out only that automation and reports it, as
+# the engine reports an `unsupported` one: the others still load and fire.
+# Home Assistant itself runs all four, so this is not compared with it.
+differential: false
+differential_reason: "bridge-only: HA runs the automations the bridge cannot send"
+automations:
+  - id: dated
+    triggers: [{trigger: event, event_type: go, event_data: {when: 2026-10-04}}]
+    actions: [{event: dated}]
+  - id: not_a_number
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: not_a_number, event_data: {value: .nan}}]
+  - alias: Dated without an id
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: no_id, event_data: {until: 2026-10-04 12:00:00}}]
+  - id: ok
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: ok}]
+states: []
+expect_init:
+  - {type: unsupported, id: dated}
+  - {type: unsupported, id: not_a_number}
+  - {type: unsupported, id: Dated without an id}
+steps:
+  - {at: 1, send: {type: event, event_type: go}, expect: [{type: automation_triggered, id: ok}, {type: fire_event, event_type: ok}]}

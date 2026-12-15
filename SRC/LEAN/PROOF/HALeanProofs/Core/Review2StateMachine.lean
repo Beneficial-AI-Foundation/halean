@@ -171,7 +171,94 @@ theorem normAttrs_idem (attrs : Option Json) :
   · rfl
   · rcases j with _ | _ | _ | _ | _ | _ <;> rfl
 
+theorem mem_setItem (st : List (String × State)) (key : String) (s : State) (k : String) (x : State)
+    (h : (k, x) ∈ setItem st key s) : (k, x) ∈ st ∨ x = s := by
+  unfold setItem at h
+  split at h
+  · obtain ⟨p, hp, he⟩ := List.mem_map.mp h
+    by_cases hk : (p.1 == key) = true
+    · simp only [hk, ↓reduceIte] at he
+      right; exact (Prod.mk.inj he).2.symm
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte] at he
+      left; rw [← he]; exact hp
+  · rcases List.mem_append.mp h with h | h
+    · exact Or.inl h
+    · right; simp at h; exact h.2
+
+theorem normAttrs_obj (a : Option Json) : ∃ kvs, HALeanSpec.normAttrs a = .obj kvs := by
+  unfold HALeanSpec.normAttrs
+  rcases a with _ | j
+  · exact ⟨_, rfl⟩
+  · rcases j with _ | _ | _ | _ | _ | kvs <;> exact ⟨_, rfl⟩
+
+theorem lookup_mem (sm : StateMachine) (eid : String) (o : State) (h : sm.lookup eid = some o) :
+    ∃ k, (k, o) ∈ sm.states := by
+  unfold lookup at h
+  cases hf : sm.states.find? (·.1 == eid) with
+  | none => simp [hf] at h
+  | some p =>
+    simp [hf] at h
+    subst h
+    exact ⟨p.1, List.mem_of_find?_eq_some hf⟩
+
+/-- Every machine built by the write operations stores its attributes as dicts. -/
+theorem attrsObj_invariant :
+    (∀ k s, (k, s) ∈ ({} : StateMachine).states → ∃ kvs, s.attributes = .obj kvs)
+    ∧ (∀ (sm sm' : StateMachine) (eid : String) (v : Value) (attrs : Option Json) (force : Bool)
+        (ctx : Option Context) (ts : Int) (evs : List SMEvent),
+        (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
+        sm.asyncSet eid v attrs force ctx ts = .ok (sm', evs) →
+        ∀ k s, (k, s) ∈ sm'.states → ∃ kvs, s.attributes = .obj kvs)
+    ∧ (∀ (sm sm' : StateMachine) (eid : String) (ctx : Option Context) (now : Int) (b : Bool)
+        (evs : List SMEvent),
+        (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
+        sm.asyncRemove eid ctx now = .ok (b, sm', evs) →
+        ∀ k s, (k, s) ∈ sm'.states → ∃ kvs, s.attributes = .obj kvs)
+    ∧ (∀ (sm sm' : StateMachine) (eid : String),
+        (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
+        sm.asyncReserve eid = .ok sm' →
+        ∀ k s, (k, s) ∈ sm'.states → ∃ kvs, s.attributes = .obj kvs) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro k s h
+    exact absurd h (by simp)
+  · intro sm sm' eid v attrs force ctx ts evs hobj h k s hk
+    obtain ⟨hasc, st, hp, hl, hi⟩ := (asyncSet_bridge sm eid v attrs force ctx ts (sm', evs)).mp h
+    obtain ⟨base, hb, s0, hs, hcase⟩ := set_cases2 sm sm' _ st _ force ctx ts evs hl hi
+    rw [hs, hb] at hk
+    rcases mem_setItem _ _ _ _ _ hk with hk | rfl
+    · exact hobj k s hk
+    · rcases hcase with ⟨o, ho, _, _, _, rfl⟩ | ⟨a, lc, v', c, hnew, _, _⟩
+      · obtain ⟨k', hk'⟩ := lookup_mem sm _ o ho
+        exact hobj k' o hk'
+      · obtain ⟨_, _, h3, _, _⟩ := State.new_fields _ _ _ _ _ _ _ _ _ _ hnew
+        rw [h3]; exact normAttrs_obj a
+  · intro sm sm' eid ctx now b evs hobj h k s hk
+    unfold asyncRemove at h
+    simp only [bind, Except.bind] at h
+    cases hc : checkAscii "entity_id" eid with
+    | error e => simp [hc] at h
+    | ok u =>
+      simp only [hc] at h
+      have hsub : ∀ k s, (k, s) ∈ delItem sm.states (lowerAscii eid) → ∃ kvs, s.attributes = .obj kvs :=
+        fun k s hm => hobj k s (List.mem_filter.mp hm).1
+      cases ho : sm.lookup (lowerAscii eid) with
+      | none =>
+        simp only [ho, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨-, rfl, -⟩ := h
+        exact hsub k s hk
+      | some o =>
+        simp only [ho, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨-, rfl, -⟩ := h
+        cases ctx <;> exact hsub k s hk
+  · intro sm sm' eid hobj h k s hk
+    unfold asyncReserve at h
+    split at h
+    · cases h
+    · simp only [pure, Except.pure, Except.ok.injEq] at h
+      subst h
+      exact hobj k s hk
 theorem set_then_get : (HALeanSpec.set_then_get) := by
+  refine ⟨?_, attrsObj_invariant⟩
   intro sm sm' eid v st attrs force ctx ts evs hlow hobj hp h
   obtain ⟨hasc, st', hp', hl, hi⟩ := (asyncSet_bridge sm eid v attrs force ctx ts (sm', evs)).mp h
   rw [hp] at hp'; cases hp'

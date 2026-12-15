@@ -8,10 +8,11 @@ import PROOF.HALeanProofs.All
 namespace HALeanProofs
 
 theorem runs_bounded : HALeanSpec.runs_bounded := by
-  delta HALeanSpec.runs_bounded; exact ⟨HALean.Automation.runs_bounded, HALean.Automation.runs_bounded_lines⟩
+  delta HALeanSpec.runs_bounded; exact ⟨HALean.Automation.runs_bounded, HALean.Automation.runs_bounded_lines,
+    HALean.Automation.decodeAutomation_max, HALean.Automation.decodeAutomation_maxRuns⟩
 
 theorem admit_bounded : HALeanSpec.admit_bounded := by
-  delta HALeanSpec.admit_bounded; exact HALean.Automation.admit_bounded_all
+  delta HALeanSpec.admit_bounded; exact ⟨HALean.Automation.admit_bounded_all, HALean.Automation.admit_restart_start⟩
 
 theorem engine_inv_steps : HALeanSpec.engine_inv_steps := by
   delta HALeanSpec.engine_inv_steps; exact HALean.Automation.Inv.steps
@@ -27,5 +28,8 @@ theorem engine_admission_keeps_inv : HALeanSpec.engine_admission_keeps_inv := by
 
 theorem engine_restart_keeps_inv : HALeanSpec.engine_restart_keeps_inv := by
   delta HALeanSpec.engine_restart_keeps_inv; exact HALean.Automation.Pres.restartRun
+
+theorem finished_run_removed : HALeanSpec.finished_run_removed := by
+  delta HALeanSpec.finished_run_removed; exact HALean.Automation.finished_run_removed
 
 end HALeanProofs

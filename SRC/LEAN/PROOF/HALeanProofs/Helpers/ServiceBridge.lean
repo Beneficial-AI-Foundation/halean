@@ -3,8 +3,9 @@
 
   * `call_bridge`: `Helpers.call` for one explicitly targeted entity is `runService`, the
     effects written, then the timers' ticks.
-  * `call_stays_in_domain`: a call changes only entities of the called domain, plus timers that
-    finish on the tick (this needs `selectTargets .all` to skip other domains' entities).
+  * `call_stays_in_domain`: a call leaves every entity of another domain unchanged, except a
+    timer that is due, which finishes on the closing tick exactly as `Timer.finished` leaves it
+    (this needs `selectTargets .all` to skip other domains' entities).
   * for every domain, the `handle` of a service is the pure function of the same name followed
     by a state write.
   * the timer invariant (`HALeanSpec.TimerInv`) is kept by every service and by the callback.
@@ -24,10 +25,16 @@ theorem selectTargets_some (ids : List String) (t : Target) (i : Nat)
     (h : i ∈ selectTargets ids t) : ∃ s, ids[i]? = some s ∧ s ≠ "" := by
   cases t with
   | all =>
-    simp [selectTargets] at h
-    obtain ⟨hl, hne⟩ := h
-    refine ⟨ids[i], by simp [hl], ?_⟩
-    intro e; exact hne (by simp [hl, e])
+    unfold selectTargets at h
+    obtain ⟨⟨s, j⟩, hm, hj⟩ := List.mem_filterMap.mp h
+    have hne : s ≠ "" := fun e => by simp [e] at hj
+    have hb : (s == "") = false := by simpa using hne
+    simp only [hb, Bool.false_eq_true, ite_false, Option.some.injEq] at hj
+    subst hj
+    have := List.mem_zipIdx hm
+    simp at this
+    obtain ⟨hl, he⟩ := this
+    exact ⟨s, by simp [hl, he], hne⟩
   | ids xs =>
     unfold selectTargets at h
     obtain ⟨a, _, ha⟩ := List.mem_filterMap.mp h
@@ -93,32 +100,6 @@ theorem tgt_domain (es : List Ent) (dl : String) (a : Nat) (t : Target)
     · exact hn
     · simp [hy, hn] at hs
       exact (hne hs).elim
-
-theorem call_stays_in_domain : (HALeanSpec.helpers_call_stays_in_domain) := by
-  intro h h' d s data now outs err hc i x hx hd ht
-  unfold Helpers.call at hc
-  simp only [Id.run, pure, bind] at hc
-  repeat' split at hc
-  all_goals first
-    | (simp at hc; done)
-    | (injection hc with h1 _ _; subst h1; exact hx)
-    | skip
-  injection hc with h1 _ _
-  subst h1
-  apply tick_keeps _ _ _ _ ht
-  refine forIn_inv (fun b : Helpers × List Out × Option PyErr => b.1.entities[i]? = some x) _ _ _ hx ?_
-  intro a ha b hb
-  obtain ⟨y, hy, hyd⟩ := tgt_domain _ _ _ _ ha
-  have : a ≠ i := by rintro rfl; rw [hx] at hy; cases hy; simp_all
-  split
-  · split
-    · refine ⟨_, rfl, ?_⟩
-      simp only [applyEffects_entities]
-      simpa [List.getElem?_set_ne this] using hb
-    · refine ⟨_, rfl, ?_⟩
-      simp only [applyEffects_entities]
-      simpa [List.getElem?_set_ne this] using hb
-  · exact ⟨_, rfl, hb⟩
 
 theorem call_bridge : HALeanSpec.helpers_call_bridge := by
   intro h d s n data now fields validated ids i x h1 h2 h3 h4 h5 h6 h7 h8
@@ -379,6 +360,184 @@ theorem create_inv (cfg : Config) last (e : Entity) (h : Entity.create cfg last 
 theorem atRest_not_due (e : Entity) (now : Int) (h : TimerAtRest e) : e.due now = false := by
   simp [Entity.due, h.2.1]
 end Timer
+
+/-! ## The service handlers, each run on one entity (for `helper_service_effects`) -/
+
+/-- What each plain helper service runs and writes. Proved here from the handlers themselves. -/
+theorem service_handlers_exec :
+    -- the input_boolean services run `turnOn`/`turnOff`/`toggle` and write the state
+      (∀ (e : InputBoolean.Entity) (args : List (String × Value)),
+        (InputBoolean.handle "turn_on" args).exec e =
+          (InputBoolean.turnOn e, [.write (InputBoolean.turnOn e).entityId (InputBoolean.turnOn e).state (InputBoolean.turnOn e).attrs false], none))
+    ∧ (∀ (e : InputBoolean.Entity) (args : List (String × Value)),
+        (InputBoolean.handle "turn_off" args).exec e =
+          (InputBoolean.turnOff e, [.write (InputBoolean.turnOff e).entityId (InputBoolean.turnOff e).state (InputBoolean.turnOff e).attrs false], none))
+    ∧ (∀ (e : InputBoolean.Entity) (args : List (String × Value)),
+        (InputBoolean.handle "toggle" args).exec e =
+          (InputBoolean.toggle e, [.write (InputBoolean.toggle e).entityId (InputBoolean.toggle e).state (InputBoolean.toggle e).attrs false], none))
+    -- input_number `set_value`, input_select `select_option`/`select_first`/`select_last`
+    ∧ (∀ (e : InputNumber.Entity) (args : List (String × Value)) (v : Float), lk args "value" = some (.float v) →
+        (InputNumber.handle "set_value" args).exec e =
+          match InputNumber.setValue e v with
+          | .ok e' => (e', [.write e'.entityId e'.state e'.attrs false], none)
+          | .error err => (e, [], some err))
+    ∧ (∀ (e : InputSelect.Entity) (args : List (String × Value)) (o : String), lkStr args "option" = some o →
+        (InputSelect.handle "select_option" args).exec e = HALeanSpec.selectOutcome (InputSelect.selectOption e o) e)
+    ∧ (∀ (e : InputSelect.Entity) (args : List (String × Value)),
+        (InputSelect.handle "select_first" args).exec e = HALeanSpec.selectOutcome (InputSelect.selectIndex e 0) e)
+    ∧ (∀ (e : InputSelect.Entity) (args : List (String × Value)),
+        (InputSelect.handle "select_last" args).exec e = HALeanSpec.selectOutcome (InputSelect.selectIndex e (-1)) e)
+    -- counter `increment`/`decrement`/`reset`/`set_value`
+    ∧ (∀ (e : Counter.Entity) (args : List (String × Value)),
+        (Counter.handle "increment" args).exec e =
+          (Counter.increment e, [.write (Counter.increment e).entityId (Counter.increment e).state (Counter.increment e).attrs false], none))
+    ∧ (∀ (e : Counter.Entity) (args : List (String × Value)),
+        (Counter.handle "decrement" args).exec e =
+          (Counter.decrement e, [.write (Counter.decrement e).entityId (Counter.decrement e).state (Counter.decrement e).attrs false], none))
+    ∧ (∀ (e : Counter.Entity) (args : List (String × Value)),
+        (Counter.handle "reset" args).exec e =
+          (Counter.reset e, [.write (Counter.reset e).entityId (Counter.reset e).state (Counter.reset e).attrs false], none))
+    ∧ (∀ (e : Counter.Entity) (args : List (String × Value)) (v : Int), lk args "value" = some (.int v) →
+        (Counter.handle "set_value" args).exec e =
+          match Counter.setValue e v with
+          | .ok e' => (e', [.write e'.entityId e'.state e'.attrs false], none)
+          | .error err => (e, [], some err)) := by
+  refine ⟨fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, ?_, ?_, fun _ _ => rfl, fun _ _ => rfl,
+    fun _ _ => rfl, ?_⟩
+  · intro e args v hv
+    unfold InputNumber.handle
+    simp only [hv]
+    rw [exec_getEnt]
+    cases hs : InputNumber.setValue e v <;> rfl
+  · intro e args o h
+    unfold InputSelect.handle
+    rw [exec_getEnt]
+    simp only [h, show ("select_option" == "set_options") = false from rfl, Bool.false_eq_true, ite_false, Option.getD_some]
+    cases hs : InputSelect.selectOption e o <;> rfl
+  · intro e args
+    unfold InputSelect.handle
+    rw [exec_getEnt]
+    simp only [show ("select_first" == "set_options") = false from rfl, Bool.false_eq_true, ite_false]
+    cases hs : InputSelect.selectIndex e 0 <;> rfl
+  · intro e args
+    unfold InputSelect.handle
+    rw [exec_getEnt]
+    simp only [show ("select_last" == "set_options") = false from rfl, Bool.false_eq_true, ite_false]
+    cases hs : InputSelect.selectIndex e (-1) <;> rfl
+  · intro e args v h
+    unfold Counter.handle
+    rw [exec_getEnt]
+    simp only [h]
+    cases hs : Counter.setValue e v <;> rfl
+
+/-! ## `input_select_create_valid`: the configuration decoder -/
+
+namespace InputSelect
+/-- Config validation refuses an `initial` that is not among the options. -/
+theorem decode_initial (id : String) (v : Value) (cfg : Config) (w : Option String)
+    (h : decode id v = .ok (cfg, w)) : ∀ i, cfg.initial = some i → i ∈ cfg.options := by
+  unfold decode at h
+  simp only [bind, Except.bind] at h
+  cases hr : runDict fields v with
+  | error e => simp [hr] at h
+  | ok kvs =>
+    simp only [hr] at h
+    cases hi : lkStr kvs "initial" with
+    | none =>
+      simp only [hi, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      intro i hi'; cases hi'
+    | some i0 =>
+      simp only [hi] at h
+      by_cases hc : (strList (lk kvs "options")).contains i0 = true
+      · simp only [hc, Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
+          Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, -⟩ := h
+        intro i hi'
+        cases hi'
+        simp only [dedup]
+        exact List.mem_eraseDups.mpr (List.contains_iff_mem.mp hc)
+      · have hm : i0 ∉ strList (lk kvs "options") := fun hm => hc (List.contains_iff_mem.mpr hm)
+        simp [hm, invalid, throw, throwThe, MonadExceptOf.throw] at h
+end InputSelect
+
+/-! ## `helpers_call_stays_in_domain` -/
+
+theorem Timer.finished_not_scheduled (t : Timer.Entity) : (Timer.finished.exec t).1.scheduled = false := by
+  unfold Timer.finished
+  rw [exec_getEnt]
+  simp only [Timer.exec_setEnt]
+  split
+  · rfl
+  · split
+    · obtain ⟨lt, h⟩ := Timer.fw_exec "timer.finished" _ (Timer.toIdle { t with scheduled := false })
+      simp only [Timer.exec_setEnt]
+      rw [h]; rfl
+    · rfl
+
+theorem Timer.finished_not_due (t : Timer.Entity) (now : Int) : (Timer.finished.exec t).1.due now = false := by
+  simp [Timer.Entity.due, Timer.finished_not_scheduled]
+
+/-- What a clock tick does to one entity: nothing, unless it is a timer that is due, which finishes. -/
+theorem tick_frame (h : Helpers) (now : Int) (j : Nat) (x : Ent) (hj : h.entities[j]? = some x) :
+    (h.tick now).1.entities[j]? = some x ∨
+      ∃ t, x = .timer t ∧ t.due now = true ∧
+        (h.tick now).1.entities[j]? = some (.timer (Timer.finished.exec t).1) := by
+  unfold Helpers.tick
+  simp only [Id.run, pure, bind]
+  refine forIn_inv (fun b : Helpers × List Out => b.1.entities[j]? = some x ∨
+      ∃ t, x = .timer t ∧ t.due now = true ∧
+        b.1.entities[j]? = some (.timer (Timer.finished.exec t).1)) _ _ _ (Or.inl hj) ?_
+  intro i _ b hb
+  split
+  · rename_i t ht
+    split
+    · rename_i hdue
+      refine ⟨_, rfl, ?_⟩
+      simp only [applyEffects_entities]
+      by_cases hij : i = j
+      · subst hij
+        rcases hb with hb | ⟨t0, rfl, hd0, hb⟩
+        · rw [ht] at hb; cases hb
+          refine Or.inr ⟨t, rfl, hdue, ?_⟩
+          have hlt : i < b.1.entities.length := by
+            rcases Nat.lt_or_ge i b.1.entities.length with h | h
+            · exact h
+            · rw [List.getElem?_eq_none h] at ht; cases ht
+          simp [List.getElem?_set_self hlt]
+        · rw [ht] at hb; cases hb
+          rw [Timer.finished_not_due] at hdue; cases hdue
+      · rcases hb with hb | ⟨t0, rfl, hd0, hb⟩
+        · left; simpa [List.getElem?_set_ne hij] using hb
+        · right; exact ⟨t0, rfl, hd0, by simpa [List.getElem?_set_ne hij] using hb⟩
+    · exact ⟨_, rfl, hb⟩
+  · exact ⟨_, rfl, hb⟩
+
+theorem call_stays_in_domain : (HALeanSpec.helpers_call_stays_in_domain) := by
+  intro h h' d s data now outs err hc i x hx hd
+  unfold Helpers.call at hc
+  simp only [Id.run, pure, bind] at hc
+  repeat' split at hc
+  all_goals first
+    | (simp at hc; done)
+    | (injection hc with h1 _ _; subst h1; exact Or.inl hx)
+    | skip
+  injection hc with h1 _ _
+  subst h1
+  apply tick_frame
+  refine forIn_inv (fun b : Helpers × List Out × Option PyErr => b.1.entities[i]? = some x) _ _ _ hx ?_
+  intro a ha b hb
+  obtain ⟨y, hy, hyd⟩ := tgt_domain _ _ _ _ ha
+  have : a ≠ i := by rintro rfl; rw [hx] at hy; cases hy; simp_all
+  split
+  · split
+    · refine ⟨_, rfl, ?_⟩
+      simp only [applyEffects_entities]
+      simpa [List.getElem?_set_ne this] using hb
+    · refine ⟨_, rfl, ?_⟩
+      simp only [applyEffects_entities]
+      simpa [List.getElem?_set_ne this] using hb
+  · exact ⟨_, rfl, hb⟩
 
 /-! ## `helper_service_effects` -/
 

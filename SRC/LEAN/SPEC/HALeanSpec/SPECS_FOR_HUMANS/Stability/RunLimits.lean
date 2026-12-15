@@ -21,17 +21,18 @@ open Lean
 -- Review 2: the `halean-script` conjunct (the same bound for an engine started with script
 -- entities, the bridge's `--scripts`) is not stated because it is not proved.
 /--PRIMARY SPEC
-Starting from the engine with no script entities (the engine of `halean-automation`; an engine
-with script entities, as in `halean-script`, is not covered), after any sequence of state changes,
+Starting from the engine with no script entities (the engine of `halean-automation`; an engine with
+script entities, as in `halean-script`, is not covered), after any sequence of state changes,
 events, clock ticks, service results and reloads of the automations, an automation set to `single`
 or `restart` mode never has more than one run going, and one set to `queued` or `parallel` mode
 never has more runs than its `max` setting. This is proved in two ways: from an `init` whose
 automations all have a `max` of at least 1 (any later `init` too), and for the lines
 `halean-automation` reads (`processLine`), where the configuration decoder refuses a `max` below 2,
-as Home Assistant does, so no condition on `max` is needed. A run counts while it is running or
-waiting in the queue; branches inside a `parallel` action are not counted. The statement is about
-HALean's hand-written Lean model of the engine; its agreement with Home Assistant is by reading
-and tests only.
+as Home Assistant does, so no condition on `max` is needed: every automation the decoder accepts has
+a limit of at least 2, and that limit is the configured `max` read as a whole number, or 10 when no
+`max` is given. A run counts while it is running or waiting in the queue; branches inside a
+`parallel` action are not counted. The statement is about HALean's hand-written Lean model of the
+engine; its agreement with Home Assistant is by reading and tests only.
 -/
 def _root_.HALeanSpec.runs_bounded : Prop :=
   (∀ (autos : List Automation) (sts : List EntityState) (now : Instant) (loc : Option Sun.Observer) (hmax : ∀ a ∈ autos, 1 ≤ a.maxRuns) (is : List Input) (hi : ∀ i ∈ is, i.ok) (ai : Nat) (a : Automation),
@@ -44,6 +45,13 @@ def _root_.HALeanSpec.runs_bounded : Prop :=
     e.automations[ai]? = some a →
     ((a.mode = .single ∨ a.mode = .restart) → (runsOf e ai).length ≤ 1) ∧
     ((a.mode = .queued ∨ a.mode = .parallel) → (runsOf e ai).length ≤ a.maxRuns))
+  ∧ (∀ (j : Lean.Json) (n : Nat) (eid : Option String) (x : Automation),
+    decodeAutomation j n eid = .ok x → 2 ≤ x.maxRuns)
+  ∧ (∀ (j : Lean.Json) (n : Nat) (eid : Option String) (x : Automation),
+    decodeAutomation j n eid = .ok x →
+    (field? j "max" = none → x.maxRuns = 10) ∧
+    (∀ v, field? j "max" = some v →
+      ∃ i : Int, pyIntOfJson? v = some i ∧ 2 ≤ i ∧ x.maxRuns = i.toNat))
 
 end HALean.Automation
 
@@ -57,7 +65,28 @@ the decision starts a run only when none is running). (This is about the single 
 decision; the engine-wide bound is `runs_bounded`.)
 -/
 def _root_.HALeanSpec.admit_bounded : Prop :=
-  ∀ (mode : Mode) (m n : Nat) (hm : 1 ≤ m) (hn : n ≤ m) (hadm : admit mode m n = .start ∨ admit mode m n = .enqueue),
-    n + 1 ≤ m
+  (∀ (mode : Mode) (m n : Nat) (hm : 1 ≤ m) (hn : n ≤ m) (hadm : admit mode m n = .start ∨ admit mode m n = .enqueue),
+    n + 1 ≤ m)
+  ∧ (∀ (m n : Nat), admit .restart m n = .start → n = 0)
+
+end HALean.Automation
+
+namespace HALean.Automation
+open Lean
+
+/--PRIMARY SPEC
+When a top-level run of an automation finishes, for any reason (done, stopped, aborted, failed
+condition or error), it is no longer in the list of live runs when the engine is done finishing it:
+answering a waiting caller, releasing the queue and starting the next queued run do not bring it
+back, so a finished run never counts against `max` again. This is stated for an engine without
+script entities whose run ids were all handed out by the engine, and it assumes that the engine's
+limit on nested handler calls is at least 1 (it is 10,000; the proofs treat it as an unknown
+number).
+-/
+def _root_.HALeanSpec.finished_run_removed : Prop :=
+  1 ≤ ENGINE_FUEL →
+  ∀ (e : Engine) (acc : List Cmd) (r : Run) (end_ : RunEnd),
+    e.scripts = [] → (∀ x ∈ e.runs, x.id < e.nextRunId) → r ∈ e.runs → r.parent = none →
+    ∀ x ∈ (((finishRun r end_).run (e, acc)).2.1).runs, x.id ≠ r.id
 
 end HALean.Automation

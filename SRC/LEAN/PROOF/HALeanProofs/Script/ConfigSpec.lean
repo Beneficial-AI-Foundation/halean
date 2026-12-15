@@ -195,7 +195,7 @@ theorem decodeScript_ok (key : String) (j : Json) (extra : List String) (s : Scr
     (field? j "mode" = none → a.mode = .single) ∧
     (∀ v, field? j "mode" = some v → v = .str (modeStr a.mode)) ∧
     (∀ me, field? j "max_exceeded" = some me →
-      ∃ c, cvString "max_exceeded" me = .ok c ∧ c.toUpper ∈ MAX_EXCEEDED_CHOICES) := by
+      ∃ c, cvString "max_exceeded" me = .ok c ∧ c.toUpper = "WARNING") := by
   generalize hr : (s, a) = r at h
   unfold decodeScript at h
   extract_lets -underBinder jpSlug at h
@@ -313,7 +313,7 @@ theorem decodeScript_ok (key : String) (j : Json) (extra : List String) (s : Scr
     clear jpMax
     extract_lets -underBinder jpExc at h
     replace h : (∀ me, field? (.obj kvs) "max_exceeded" = some me →
-        ∃ c, cvString "max_exceeded" me = .ok c ∧ c.toUpper ∈ MAX_EXCEEDED_CHOICES) ∧
+        ∃ c, cvString "max_exceeded" me = .ok c ∧ c.toUpper = "WARNING") ∧
         jpExc () = .ok r := by
       clear_value jpExc
       split at h

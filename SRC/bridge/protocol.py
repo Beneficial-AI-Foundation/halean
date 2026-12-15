@@ -28,30 +28,68 @@ def _order_actions(actions):
             _order_actions(a["repeat"].get("sequence"))
 
 
-def protocol_automations(automations: list) -> list:
+def _json_copy(value):
+    """A deep copy through strict JSON. Raises `TypeError` or `ValueError` for a
+    value JSON cannot carry: a date or a set (PyYAML reads `2026-10-04` as a
+    date), or NaN / Infinity (`allow_nan=False`: the engine parses strict JSON)."""
+    return json.loads(json.dumps(value, allow_nan=False))
+
+
+def _label(config, position: int) -> str:
+    """How a refused automation is named: its `id`, else its alias, else its position."""
+    if isinstance(config, dict):
+        for key in ("id", "alias"):
+            if isinstance(config.get(key), (str, int)) and not isinstance(config.get(key), bool):
+                return str(config[key])
+    return f"automation #{position}"
+
+
+def protocol_automations(automations: list, refused: list | None = None) -> list:
     """Automations as the engine protocol expects them.
 
     JSON objects are unordered once parsed in Lean, but `variables` are
     rendered in the order they are written. So `variables` and
     `trigger_variables` mappings are sent as ordered [key, value] lists.
+
+    Each automation is copied on its own. One that cannot be sent as JSON is
+    left out, and `[label, reason]` is appended to `refused`: the others still
+    reach the engine. Without a `refused` list the error is raised.
     """
-    out = json.loads(json.dumps(automations))  # deep copy
-    for auto in out:
-        if not isinstance(auto, dict):
+    out = []
+    for position, config in enumerate(automations if isinstance(automations, list) else [automations]):
+        try:
+            auto = _json_copy(config)
+        except (TypeError, ValueError) as err:
+            if refused is None:
+                raise
+            refused.append([_label(config, position), f"cannot be sent to the engine as JSON: {err}"])
             continue
-        for key in ("variables", "trigger_variables"):
-            if key in auto:
-                auto[key] = _pairs(auto[key])
-        _order_actions(auto.get("actions", auto.get("action")))
+        if isinstance(auto, dict):
+            for key in ("variables", "trigger_variables"):
+                if key in auto:
+                    auto[key] = _pairs(auto[key])
+            _order_actions(auto.get("actions", auto.get("action")))
+        out.append(auto)
     return out
 
 
-def protocol_scripts(scripts: dict | None) -> list:
+def protocol_scripts(scripts: dict | None, refused: list | None = None) -> list:
     """scripts.yaml (`object_id: config`) as the script service expects it:
     ordered [object_id, config] pairs, with `variables` mappings (the
-    script's and those of `variables` actions) as ordered [key, value] lists."""
+    script's and those of `variables` actions) as ordered [key, value] lists.
+    A script that cannot be sent as JSON is left out and reported in
+    `refused`, like an automation (`protocol_automations`)."""
     out = []
-    for key, cfg in json.loads(json.dumps(scripts or {})).items():  # deep copy
+    for key, config in (scripts or {}).items():
+        try:
+            cfg = _json_copy(config)
+            if not isinstance(key, str):
+                raise TypeError(f"the script's key is not text: {key!r}")
+        except (TypeError, ValueError) as err:
+            if refused is None:
+                raise
+            refused.append([str(key), f"cannot be sent to the engine as JSON: {err}"])
+            continue
         if isinstance(cfg, dict):
             if isinstance(cfg.get("variables"), dict):
                 cfg["variables"] = _pairs(cfg["variables"])

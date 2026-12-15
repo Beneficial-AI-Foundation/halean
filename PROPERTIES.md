@@ -31,7 +31,7 @@ In `SRC/LEAN/PROOF/HALeanProofs/Automation/Proofs.lean` and `SRC/LEAN/PROOF/HALe
 
 | Theorem | Says |
 |---|---|
-| `single_exclusive` | `single` mode admits a new run only when none is running |
+| `single_exclusive` | when its variables and conditions pass, `single` mode admits a new run exactly when none is running |
 | `restart_never_rejects` | `restart` mode never rejects a trigger |
 | `admit_bounded` | for `max ≥ 1` and a run count already within `max`, whenever the run-mode decision starts or queues one more run the count stays within `max` (in `restart` mode a run is started only when none is running); about `admit` alone, the engine-wide bound is `runs_bounded` below |
 | `queued_waits` | `queued` with a run in flight queues instead of running in parallel |
@@ -42,7 +42,7 @@ In `SRC/LEAN/PROOF/HALeanProofs/Automation/Proofs.lean` and `SRC/LEAN/PROOF/HALe
 | `has_after_remove`, `call_after_remove_not_found` | after `async_remove`, `has_service` is false and `async_call` raises `ServiceNotFound` (lowercased names), fires no event and logs nothing |
 | `call_none_return_response_errors`, `call_only_needs_return_response`, `call_return_response_needs_blocking` | the `return_response` rules of `async_call`: each violation raises `ServiceValidationError` before the schema, the event or the handler |
 | `wf_register`, `wf_remove` | every reachable registry has only lowercase domain and service keys (the invariant the call theorems assume) |
-| `checkIn_ok_iff`, `checkNotIn_ok_iff` (`SRC/LEAN/PROOF/HALeanProofs/Core/ProbatioProofs.lean`) | a schema's `In` accepts exactly the members of its container (Python `==`, so `True` is a member of `[1]`) and returns the value unchanged; `NotIn` exactly the non-members |
+| `checkIn_ok_iff`, `checkNotIn_ok_iff` (`SRC/LEAN/PROOF/HALeanProofs/Core/ProbatioProofs.lean`) | a schema's `In` accepts exactly the members of its container under HALean's model of Python `==` (`pyEq`, a `partial` function: that it makes `True` a member of `[1]` is tested, not proved) and returns the value unchanged; `NotIn` exactly the non-members |
 | `checkRange_ok`, `checkRange_min`, `checkRange_max`, `checkRange_not_number` | `Range` with numeric bounds never accepts a number outside them (inclusive or exclusive), nor a value that is not a number, and returns what it accepts unchanged. Numeric bounds are the only ones the schema decoder accepts; probatio compares any bounds (`Range(min="a")` accepts `"b"`), so the last theorem says nothing about those |
 | `ensureList_is_list`, `checkCoerce_int`, `checkPort_range` | `EnsureList` always yields a list; `Coerce(int)` only yields ints; `Port` only ints from 1 to 65535 |
 
@@ -311,7 +311,7 @@ main task left waiting). Proved in `SRC/LEAN/PROOF/HALeanProofs/Core/HassProofs.
 | `runJob_deliveries` | a listener run during a dispatch delivers the event to itself only (unless opaque or a `listen_once` that already ran), and only uses up its own `listen_once` |
 | `dispatchLoop_deliveries` | a dispatch delivers the one `Event` to exactly the `deliverable` listeners of the snapshot (filter passes; not a used-up `listen_once`), once each, in snapshot order, coroutine listeners included |
 | `fireInternal_first` | when nothing is dispatching, the deliveries of a fire start with exactly those deliveries (the event has the fired type, data and context); everything the listeners caused comes after |
-| `set_delivers_first` | the same for a successful `async_set`: its `state_changed` (or `state_reported`) reaches each matching listener present when it is fired exactly once, before any cascade |
+| `set_delivers_first` | the same for a successful `async_set`: its `state_changed` (or `state_reported`) reaches each matching listener present when it is fired once in that first round, before any other event is delivered (a listener that fires the same event again can receive it again later) |
 
 The statements are those of the core without tasks; none needed a new
 hypothesis ("no async jobs" was not required). In

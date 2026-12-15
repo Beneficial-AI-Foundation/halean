@@ -1,7 +1,9 @@
 /-
   Text parsing
 
-  Reading numbers, times, yes/no and slugs from text, exactly as Home Assistant and Python do.
+  Reading numbers, times, yes/no and slugs from text: each reader is proved equal to a hand-written
+  Lean description of the Home Assistant or Python function. That the description matches the
+  Python is checked by reading and tests, not proved.
 
   Each spec is stated in the namespace of the code it is about, so names read as in the code.
 -/

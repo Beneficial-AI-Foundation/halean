@@ -67,14 +67,10 @@ end HALean.Core
 
 namespace HALean.Core
 
-
-end HALean.Core
-
-namespace HALean.Core
-
 /--PRIMARY SPEC
-Registering a service stores it under its lower-case names, and registering or removing one
-service leaves every other service's entry unchanged.
+Registering a service stores it under its ASCII lower-case names, and registering or removing one
+service leaves the entry of every service whose ASCII lower-case names differ unchanged. (Non-ASCII
+names are outside the model; the drivers refuse them.)
 -/
 def _root_.HALeanSpec.registry_frame : Prop :=
   (∀ (r : Registry) (d s : String) (svc : Service) (now : Millis),
@@ -87,3 +83,52 @@ def _root_.HALeanSpec.registry_frame : Prop :=
     (r.remove d s now).1.lookup d'.toLower s'.toLower = r.lookup d'.toLower s'.toLower)
 
 end HALean.Core
+
+namespace HALean.Core
+
+/--PRIMARY SPEC
+Registering or removing a service keeps every domain and service name in the registry in lower
+case.
+-/
+def _root_.HALeanSpec.registry_names_lowercase : Prop :=
+  (∀ (r : Registry) (d s : String) (svc : Service) (now : Millis) (hwf : r.WF),
+    (r.register d s svc now).1.WF)
+  ∧ (∀ (r : Registry) (d s : String) (now : Millis) (hwf : r.WF),
+    (r.remove d s now).1.WF)
+
+end HALean.Core
+
+namespace HALean.Core
+open HALean.Template
+
+/--PRIMARY SPEC
+For a registry whose names are all lower case, a call to a registered service without a schema
+that breaks none of the `return_response` rules fires exactly one `call_service` event and returns
+what the handler's outcome gives.
+-/
+def _root_.HALeanSpec.call_valid_reaches_handler : Prop :=
+  ∀ (r : Registry) (_hwf : r.WF) (a : CallArgs) (now : Millis) (svc : Service)
+    (_hl : r.lookup a.domain.toLower a.service.toLower = some svc)
+    (_hrc : responseCheck a svc.supportsResponse = none) (_hsch : svc.schema = none),
+    (r.asyncCall a now).events.map (·.eventType) = ["call_service"]
+    ∧ (r.asyncCall a now).result =
+      (finishCall a (HALeanSpec.callOf a) (runHandler svc.handler (HALeanSpec.callOf a))).1
+
+end HALean.Core
+
+namespace HALean.Core.Hass
+open HALean.Core HALean.Core.EventBus
+
+/--PRIMARY SPEC
+In the joined core (state machine, event bus and service registry run together), awaiting a service
+call that the registry refuses (unknown service, a `return_response` rule, or the schema) raises
+exactly that error, writes no output, fires no `call_service` event and leaves the whole core
+unchanged. This is stated for a call that carries its context and that the model supports.
+-/
+def _root_.HALeanSpec.hass_call_refused : Prop :=
+  ∀ (now : Nat) (h : Hass) (a : CallArgs) (c : Context) (e : PyError),
+    h.services.unsupportedCall? a = none → a.context = some c →
+    h.services.prepareCall a c = .error e →
+    step now h (.call a) = (h, [], .error e)
+
+end HALean.Core.Hass

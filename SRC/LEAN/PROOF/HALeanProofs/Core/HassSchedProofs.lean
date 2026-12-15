@@ -5,7 +5,7 @@
     dispatching, running a listener or a script, calling a service) reorders
     the loop's ready queue: it only appends to it, and the main task's
     frames are untouched.
-  * `runHandle_fifo`, `runLoop_fifo`: **FIFO.** Running a handle of the ready
+  * `runHandle_fifo`, `runHandle_fifo_loop` (`Review2Sched.lean`): **FIFO.** Running a handle of the ready
     queue (a task's step, a done callback, `_on_completion`) leaves the
     handles queued before it in front of everything it queues, so a handle
     queued earlier (e.g. a task resumed by `asyncio.sleep(0)` or by a

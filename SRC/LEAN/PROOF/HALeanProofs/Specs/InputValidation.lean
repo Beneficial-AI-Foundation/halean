@@ -11,13 +11,15 @@ theorem schema_in_not_in_exact : HALeanSpec.schema_in_not_in_exact := by
   delta HALeanSpec.schema_in_not_in_exact; exact ⟨⟨HALean.Core.checkIn_ok_iff, HALean.Core.checkNotIn_ok_iff⟩, HALean.Core.asyncCall_validates⟩
 
 theorem schema_range_enforced : HALeanSpec.schema_range_enforced := by
-  delta HALeanSpec.schema_range_enforced; exact ⟨HALean.Core.checkRange_ok, HALean.Core.checkRange_min, HALean.Core.checkRange_max, HALean.Core.checkRange_not_number, HALean.Core.checkRange_int_iff, HALean.Core.asyncCall_validates⟩
+  delta HALeanSpec.schema_range_enforced; exact ⟨⟨HALean.Core.checkRange_ok, HALean.Core.checkRange_min, HALean.Core.checkRange_max, HALean.Core.checkRange_not_number, HALean.Core.checkRange_int_iff, HALean.Core.asyncCall_validates⟩,
+    HALean.Core.range_float_min, HALean.Core.range_int_float_max⟩
 
 theorem schema_coerce_int_gives_int : HALeanSpec.schema_coerce_int_gives_int := by
   delta HALeanSpec.schema_coerce_int_gives_int; exact ⟨HALean.Core.checkCoerce_int, HALean.Core.asyncCall_validates⟩
 
 theorem schema_port_range : HALeanSpec.schema_port_range := by
-  delta HALeanSpec.schema_port_range; exact ⟨HALean.Core.checkPort_exact, HALean.Core.ProbatioSpec.checkPort_int_iff, HALean.Core.asyncCall_validates⟩
+  delta HALeanSpec.schema_port_range; exact ⟨⟨HALean.Core.checkPort_exact, HALean.Core.ProbatioSpec.checkPort_int_iff, HALean.Core.asyncCall_validates⟩,
+    HALean.Core.port_python⟩
 
 theorem schema_ensure_list : HALeanSpec.schema_ensure_list := by
   delta HALeanSpec.schema_ensure_list; exact HALean.Core.ensureList_is_list

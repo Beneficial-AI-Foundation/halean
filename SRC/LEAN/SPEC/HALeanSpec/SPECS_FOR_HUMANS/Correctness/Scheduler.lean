@@ -19,9 +19,9 @@ namespace HALean.Core.Hass
 open HALean.Core HALean.Core.EventBus
 
 /--PRIMARY SPEC
-When the event loop takes the next piece of ready work from the front of its queue and runs it,
-the work already waiting behind it stays in front of everything it adds, so work resumed earlier
-runs before work queued later.
+When the event loop takes the next piece of ready work from the front of its queue (other than the
+main task's step, which `resume_main_fifo` covers) and runs it, the work already waiting behind it
+stays in front of everything it adds, so work resumed earlier runs before work queued later.
 -/
 def _root_.HALeanSpec.runHandle_fifo : Prop :=
   ∀ (n now : Nat) (h : Hass) (acc : Out) (x : Handle) (rest : List Handle),
@@ -41,8 +41,17 @@ again behind that work, or the main task finishes and the work behind it is stil
 def _root_.HALeanSpec.resume_main_fifo : Prop :=
   ∀ (n now : Nat) (h : Hass) (acc : Out) (rest : List Handle),
     h.ready = .step 0 :: rest →
-    (∃ h1 acc1 added, h1.ready = rest ++ added ∧ runLoop (n + 1) now h acc = runLoop n now h1 acc1) ∨
-    (∃ h1 out r, (∀ m, runLoop (m + 1) now h acc = (h1, out, r)) ∧ rest <+: h1.ready)
+    -- the main task suspends again: the loop goes on with it parked behind the waiting work
+    (∃ w k added, (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).2.2 = .susp w k ∧
+        (parkMain (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1 w k).ready
+          = rest ++ added ∧
+        runLoop (n + 1) now h acc =
+          runLoop n now (parkMain (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1 w k)
+            ((resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).2.1.reverse ++ acc)) ∨
+    -- or it finishes: the loop returns its state at once, the waiting work still queued
+    ((∀ w k, (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).2.2 ≠ .susp w k) ∧
+      (∀ m, (runLoop (m + 1) now h acc).1 = (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1) ∧
+      rest <+: (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1.ready)
 
 end HALean.Core.Hass
 

@@ -19,4 +19,7 @@ theorem splitEntityId_some : HALeanSpec.splitEntityId_some := by
 theorem cvEntityIdStr_iff : HALeanSpec.cvEntityIdStr_iff := by
   delta HALeanSpec.cvEntityIdStr_iff; exact HALean.Automation.cvEntityIdStr_iff
 
+theorem entity_bounds_checked : HALeanSpec.entity_bounds_checked := by
+  delta HALeanSpec.entity_bounds_checked; exact HALean.Automation.entity_bounds_checked
+
 end HALeanProofs

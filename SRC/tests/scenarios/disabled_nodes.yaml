@@ -1,0 +1,41 @@
+# Home Assistant's schemas check a node whether or not it is enabled (`enabled`
+# is read only when the node runs), and a `parallel` branch wrapper's
+# `continue_on_error` goes through `cv.boolean` (re-review issue 7). A disabled
+# node with a valid value loads and is skipped.
+automations:
+  - id: disabled_stop_maybe
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{stop: "halt", error: "maybe", enabled: false}, {event: never}]
+  - id: disabled_coe_maybe
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{action: a.one, continue_on_error: "maybe", enabled: false}]
+  - id: disabled_time_number
+    triggers: [{trigger: event, event_type: e1}]
+    conditions: [{condition: time, after: 79200, enabled: false}]
+    actions: [{event: never}]
+  - id: disabled_time_empty
+    triggers: [{trigger: event, event_type: e1}]
+    conditions: [{condition: time, enabled: false}]
+    actions: [{event: never}]
+  - id: branch_coe_maybe
+    triggers: [{trigger: event, event_type: e1}]
+    actions:
+      - parallel:
+          - {sequence: [{event: never}], continue_on_error: "maybe"}
+  - id: disabled_ok
+    triggers: [{trigger: event, event_type: e1}]
+    conditions: [{condition: time, after: "22:00:00", enabled: false}]
+    actions:
+      - {stop: "halt", error: "yes", enabled: false}
+      - {action: a.skipped, continue_on_error: "no", enabled: false}
+      - parallel:
+          - {sequence: [{event: branch_ran}], continue_on_error: "yes"}
+states: []
+expect_init:
+  - {type: unsupported, id: disabled_stop_maybe}
+  - {type: unsupported, id: disabled_coe_maybe}
+  - {type: unsupported, id: disabled_time_number}
+  - {type: unsupported, id: disabled_time_empty}
+  - {type: unsupported, id: branch_coe_maybe}
+steps:
+  - {at: 1, send: {type: event, event_type: e1}, expect: [{type: automation_triggered, id: disabled_ok}, {type: fire_event, event_type: branch_ran}]}
