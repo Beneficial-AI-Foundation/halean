@@ -283,18 +283,20 @@ theorem decodeScript_ok (key : String) (j : Json) (extra : List String) (s : Scr
       · exact h
     simp -zeta only [jpTrace] at h
     clear jpTrace
-    extract_lets -underBinder jpMode at h
-    replace h : ∃ m : Mode, (field? (.obj kvs) "mode" = none → m = .single) ∧
-        (∀ v, field? (.obj kvs) "mode" = some v → v = .str (modeStr m)) ∧ jpMode m = .ok r := by
-      clear_value jpMode
-      split at h
+    obtain ⟨mode, hmd, h⟩ := bind_ok h
+    have hmode1 : field? (.obj kvs) "mode" = none → mode = .single := by
+      intro hn
+      unfold modeOf at hmd
+      rw [hn] at hmd
+      cases hmd; rfl
+    have hmode2 : ∀ v, field? (.obj kvs) "mode" = some v → v = .str (modeStr mode) := by
+      intro v hv
+      unfold modeOf at hmd
+      rw [hv] at hmd
+      split at hmd
       all_goals first
-        | exact (throw_bind h).elim
-        | (rename_i hv; exact ⟨_, fun hn => (by first | rfl | (rw [hn] at hv; cases hv)),
-            fun v e => (by rw [hv] at e; cases e <;> rfl), h⟩)
-    obtain ⟨mode, hmode1, hmode2, h⟩ := h
-    simp -zeta only [jpMode] at h
-    clear jpMode
+        | (cases hmd; done)
+        | (rename_i e; cases hmd; first | (cases e; done) | (cases e; rfl))
     extract_lets -underBinder jpMax at h
     replace h : ∃ n : Nat, 2 ≤ n ∧ (field? (.obj kvs) "max" = none → n = 10) ∧
         jpMax n = .ok r := by
@@ -311,23 +313,19 @@ theorem decodeScript_ok (key : String) (j : Json) (extra : List String) (s : Scr
     obtain ⟨maxRuns, hmax1, hmax2, h⟩ := h
     simp -zeta only [jpMax] at h
     clear jpMax
-    extract_lets -underBinder jpExc at h
-    replace h : (∀ me, field? (.obj kvs) "max_exceeded" = some me →
-        ∃ c, cvString "max_exceeded" me = .ok c ∧ c.toUpper = "WARNING") ∧
-        jpExc () = .ok r := by
-      clear_value jpExc
-      split at h
-      · rename_i me hv
-        obtain ⟨c, hc, h⟩ := bind_ok h
-        split at h
-        · exact (throw_bind h).elim
-        · rename_i hin
-          exact ⟨fun me' e => (by rw [hv] at e; cases e; exact ⟨c, hc, by simpa using hin⟩), h⟩
-      · rename_i hv
-        exact ⟨fun me e => absurd e (hv me), h⟩
-    obtain ⟨hexc, h⟩ := h
-    simp -zeta only [jpExc] at h
-    clear jpExc
+    obtain ⟨_, hme, h⟩ := bind_ok h
+    have hexc : ∀ me, field? (.obj kvs) "max_exceeded" = some me →
+        ∃ c, cvString "max_exceeded" me = .ok c ∧ c.toUpper = "WARNING" := by
+      intro me hv
+      unfold checkMaxExceeded at hme
+      rw [hv] at hme
+      cases me with
+      | str c =>
+        refine ⟨c, rfl, ?_⟩
+        by_cases hc : c.toUpper = "WARNING"
+        · exact hc
+        · simp [hc, throw, throwThe, MonadExceptOf.throw] at hme
+      | _ => simp [throw, throwThe, MonadExceptOf.throw] at hme
     extract_lets -underBinder jpFields at h
     replace h : ∃ fs : List String, jpFields fs = .ok r := by
       clear_value jpFields

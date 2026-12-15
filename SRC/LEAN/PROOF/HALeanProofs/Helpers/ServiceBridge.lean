@@ -6,6 +6,11 @@
   * `call_stays_in_domain`: a call leaves every entity of another domain unchanged, except a
     timer that is due, which finishes on the closing tick exactly as `Timer.finished` leaves it
     (this needs `selectTargets .all` to skip other domains' entities).
+    On a validated call it does finish (`tick_finishes`). Both come from `call_frame`: an entity
+    the call does not select is unchanged when the closing tick starts.
+  * `call_all_bridge`: the same frame for a validated `entity_id: all` call, at `Helpers.call`.
+  * `InputSelect.decode_accepts_iff`, `InputSelect.create_initial`: config validation accepts
+    exactly when `initial` is among the options; with `initial` set the helper starts on it.
   * for every domain, the `handle` of a service is the pure function of the same name followed
     by a state write.
   * the timer invariant (`HALeanSpec.TimerInv`) is kept by every service and by the callback.
@@ -513,22 +518,112 @@ theorem tick_frame (h : Helpers) (now : Int) (j : Nat) (x : Ent) (hj : h.entitie
     · exact ⟨_, rfl, hb⟩
   · exact ⟨_, rfl, hb⟩
 
-theorem call_stays_in_domain : (HALeanSpec.helpers_call_stays_in_domain) := by
-  intro h h' d s data now outs err hc i x hx hd
+theorem forIn_reach {α β : Type} (P Q : β → Prop) (f : α → β → Id (ForInStep β)) (j : α) (l : List α) (b : β)
+    (hQ : ∀ a, a ∈ l → ∀ b, Q b → ∃ b', f a b = ForInStep.yield b' ∧ Q b')
+    (hP : ∀ a, a ∈ l → a ≠ j → ∀ b, P b → ∃ b', f a b = ForInStep.yield b' ∧ P b')
+    (hj : ∀ b, P b → ∃ b', f j b = ForInStep.yield b' ∧ Q b')
+    (hb : P b) (hmem : j ∈ l) : Q (Id.run (forIn l b f)) := by
+  induction l generalizing b with
+  | nil => cases hmem
+  | cons a l ih =>
+    by_cases haj : a = j
+    · subst haj
+      obtain ⟨b', h1, h2⟩ := hj b hb
+      simp only [List.forIn_cons, h1]
+      exact forIn_inv Q f l b' h2 (fun a ha => hQ a (by simp [ha]))
+    · obtain ⟨b', h1, h2⟩ := hP a (by simp) haj b hb
+      simp only [List.forIn_cons, h1]
+      have hm : j ∈ l := by
+        rcases List.mem_cons.mp hmem with h | h
+        · exact absurd h.symm haj
+        · exact h
+      exact ih b' (fun a ha => hQ a (by simp [ha])) (fun a ha => hP a (by simp [ha])) h2 hm
+
+theorem tick_finishes (h : Helpers) (now : Int) (j : Nat) (t : Timer.Entity)
+    (hj : h.entities[j]? = some (.timer t)) (hd : t.due now = true) :
+    (h.tick now).1.entities[j]? = some (.timer (Timer.finished.exec t).1) := by
+  have hlt : j < h.entities.length := by
+    rcases Nat.lt_or_ge j h.entities.length with h' | h'
+    · exact h'
+    · rw [List.getElem?_eq_none h'] at hj; cases hj
+  unfold Helpers.tick
+  simp only [Id.run, pure, bind]
+  refine forIn_reach (fun b : Helpers × List Out => b.1.entities[j]? = some (.timer t))
+    (fun b : Helpers × List Out => b.1.entities[j]? = some (.timer (Timer.finished.exec t).1))
+    _ j _ _ ?_ ?_ ?_ hj (List.mem_range.mpr hlt)
+  · intro i _ b hb
+    split
+    · rename_i t' ht
+      split
+      · rename_i hdue
+        refine ⟨_, rfl, ?_⟩
+        simp only [applyEffects_entities]
+        by_cases hij : i = j
+        · subst hij
+          rw [ht] at hb; cases hb
+          rw [Timer.finished_not_due] at hdue; cases hdue
+        · simpa [List.getElem?_set_ne hij] using hb
+      · exact ⟨_, rfl, hb⟩
+    · exact ⟨_, rfl, hb⟩
+  · intro i _ hij b hb
+    split
+    · split
+      · refine ⟨_, rfl, ?_⟩
+        simp only [applyEffects_entities]
+        simpa [List.getElem?_set_ne hij] using hb
+      · exact ⟨_, rfl, hb⟩
+    · exact ⟨_, rfl, hb⟩
+  · intro b hb
+    split
+    · rename_i t' ht
+      rw [ht] at hb; cases hb
+      simp only [hd, ite_true]
+      refine ⟨_, rfl, ?_⟩
+      simp only [applyEffects_entities]
+      have hlt' : j < b.1.entities.length := by
+        rcases Nat.lt_or_ge j b.1.entities.length with h' | h'
+        · exact h'
+        · rw [List.getElem?_eq_none h'] at ht; cases ht
+      simp [List.getElem?_set_self hlt']
+    · rename_i hne
+      exact absurd hb (hne t)
+
+theorem call_frame (h h' : Helpers) (d s : String) (data : List (String × Value)) (now : Int)
+    (outs : List Out) (err : Option PyErr) (hc : h.call d s data now = .ok h' outs err)
+    (i : Nat) (x : Ent) (hx : h.entities[i]? = some x)
+    (hnt : ∀ n fields validated tg, (servicesOf d.toLower).find? (·.1 == s.toLower) = some (n, fields) →
+      validateEntityCall fields data = .ok validated → targetOf validated = .ok tg →
+      i ∉ selectTargets (h.entities.map fun e => if e.domain == d.toLower then e.entityId else "") tg) :
+    (h' = h ∧ (h.loaded.contains d.toLower = false ∨
+        (servicesOf d.toLower).find? (·.1 == s.toLower) = none ∨
+        ∃ n fields e, (servicesOf d.toLower).find? (·.1 == s.toLower) = some (n, fields) ∧
+          validateEntityCall fields data = .error e)) ∨
+      ∃ hm : Helpers, hm.entities[i]? = some x ∧ h' = (hm.tick now).1 := by
   unfold Helpers.call at hc
   simp only [Id.run, pure, bind] at hc
   repeat' split at hc
   all_goals first
     | (simp at hc; done)
-    | (injection hc with h1 _ _; subst h1; exact Or.inl hx)
+    | (injection hc with h1 _ _; subst h1
+       refine Or.inl ⟨rfl, Or.inl ?_⟩
+       simp_all
+       done)
+    | (injection hc with h1 _ _; subst h1
+       refine Or.inl ⟨rfl, Or.inr (Or.inl ?_)⟩
+       apply Option.eq_none_iff_forall_ne_some.mpr
+       rintro ⟨a, b⟩ hp
+       simp_all
+       done)
+    | (injection hc with h1 _ _; subst h1
+       exact Or.inl ⟨rfl, Or.inr (Or.inr ⟨_, _, _, ‹List.find? _ _ = some _›, ‹validateEntityCall _ _ = .error _›⟩)⟩)
     | skip
   injection hc with h1 _ _
   subst h1
-  apply tick_frame
+  have hni := hnt _ _ _ _ ‹List.find? _ _ = some _› ‹validateEntityCall _ _ = .ok _› ‹targetOf _ = .ok _›
+  refine Or.inr ⟨_, ?_, rfl⟩
   refine forIn_inv (fun b : Helpers × List Out × Option PyErr => b.1.entities[i]? = some x) _ _ _ hx ?_
   intro a ha b hb
-  obtain ⟨y, hy, hyd⟩ := tgt_domain _ _ _ _ ha
-  have : a ≠ i := by rintro rfl; rw [hx] at hy; cases hy; simp_all
+  have : a ≠ i := by rintro rfl; exact hni ha
   split
   · split
     · refine ⟨_, rfl, ?_⟩
@@ -538,6 +633,70 @@ theorem call_stays_in_domain : (HALeanSpec.helpers_call_stays_in_domain) := by
       simp only [applyEffects_entities]
       simpa [List.getElem?_set_ne this] using hb
   · exact ⟨_, rfl, hb⟩
+
+theorem call_stays_in_domain : (HALeanSpec.helpers_call_stays_in_domain) := by
+  have hnt : ∀ (h : Helpers) (d : String) (i : Nat) (x : Ent), h.entities[i]? = some x → x.domain ≠ d.toLower →
+      ∀ tg, i ∉ selectTargets (h.entities.map fun e => if e.domain == d.toLower then e.entityId else "") tg := by
+    intro h d i x hx hd tg ha
+    obtain ⟨y, hy, hyd⟩ := tgt_domain _ _ _ _ ha
+    rw [hx] at hy; cases hy; exact hd hyd
+  constructor
+  · intro h h' d s data now outs err hc i x hx hd
+    rcases call_frame h h' d s data now outs err hc i x hx (fun _ _ _ tg _ _ _ => hnt h d i x hx hd tg) with
+      ⟨rfl, -⟩ | ⟨hm, hmi, rfl⟩
+    · exact Or.inl hx
+    · exact tick_frame hm now i x hmi
+  · intro h h' d s n data now fields validated outs err i t hl hf hv hc hx hd hdue
+    rcases call_frame h h' d s data now outs err hc i _ hx
+        (fun _ _ _ tg _ _ _ => hnt h d i _ hx hd tg) with
+      ⟨-, hl' | hf' | ⟨n', fields', e, hf', hv'⟩⟩ | ⟨hm, hmi, rfl⟩
+    · rw [hl] at hl'; cases hl'
+    · rw [hf] at hf'; cases hf'
+    · rw [hf] at hf'; cases hf'; rw [hv] at hv'; cases hv'
+    · exact tick_finishes hm now i t hmi hdue
+
+/-- A validated `entity_id: all` call leaves every entity it does not select unchanged, except a
+timer that is due, which finishes on the closing tick. -/
+theorem call_all_bridge (h h' : Helpers) (d s n : String) (data : List (String × Value)) (now : Int)
+    (fields : List Field) (validated : List (String × Value)) (outs : List Out) (err : Option PyErr)
+    (hf : (servicesOf d.toLower).find? (·.1 == s.toLower) = some (n, fields))
+    (hv : validateEntityCall fields data = .ok validated)
+    (ht : targetOf validated = .ok .all)
+    (hc : h.call d s data now = .ok h' outs err)
+    (i : Nat) (x : Ent) (hx : h.entities[i]? = some x)
+    (hi : i ∉ selectTargets (h.entities.map fun e => if e.domain == d.toLower then e.entityId else "") .all) :
+    h'.entities[i]? = some x ∨
+      ∃ t, x = .timer t ∧ t.due now = true ∧ h'.entities[i]? = some (.timer (Timer.finished.exec t).1) := by
+  rcases call_frame h h' d s data now outs err hc i x hx (by
+      intro n' fields' validated' tg hf' hv' ht'
+      rw [hf] at hf'; cases hf'; rw [hv] at hv'; cases hv'; rw [ht] at ht'; cases ht'
+      exact hi) with ⟨rfl, -⟩ | ⟨hm, hmi, rfl⟩
+  · exact Or.inl hx
+  · exact tick_frame hm now i x hmi
+
+namespace InputSelect
+/-- With `initial` set, the helper starts on it, whatever state is restored. -/
+theorem create_initial (cfg : Config) (last : Option String) (i : String) (h : cfg.initial = some i) :
+    (Entity.create cfg last).current = i := by
+  simp [Entity.create, h]
+
+/-- Config validation, once the schema has accepted the settings, accepts exactly when `initial`
+(if given) is among the options. -/
+theorem decode_accepts_iff (id : String) (v : Value) (kvs : List (String × Value))
+    (hr : runDict fields v = .ok kvs) :
+    (∃ r, decode id v = .ok r) ↔ ∀ i, lkStr kvs "initial" = some i → i ∈ strList (lk kvs "options") := by
+  unfold decode
+  simp only [bind, Except.bind, hr]
+  cases hi : lkStr kvs "initial" with
+  | none => simp [pure, Except.pure]
+  | some i0 =>
+    by_cases hc : (strList (lk kvs "options")).contains i0 = true
+    · have hm : i0 ∈ strList (lk kvs "options") := List.contains_iff_mem.mp hc
+      simp [hm, pure, Except.pure]
+    · have hm : i0 ∉ strList (lk kvs "options") := fun hm => hc (List.contains_iff_mem.mpr hm)
+      simp [hm, invalid, throw, throwThe, MonadExceptOf.throw]
+end InputSelect
+
 
 /-! ## `helper_service_effects` -/
 

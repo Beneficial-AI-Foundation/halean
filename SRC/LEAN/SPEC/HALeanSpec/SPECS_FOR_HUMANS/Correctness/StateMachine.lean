@@ -33,9 +33,9 @@ proved. A write given no context also uses up a fresh context id. This is stated
 def _root_.HALeanSpec.set_same_only_reports : Prop :=
   (∀ (sm : StateMachine) (eid st : String) (attrs : Option Json) (ctx : Option Context) (now : Int)
     (o : State), sm.lookup eid = some o → o.state = st → attrsEq o.attributes attrs = true →
-    ∃ (c : Context) (n : Nat), sm.asyncSetInternal eid st attrs false ctx now
+    ∃ (c : Context), sm.asyncSetInternal eid st attrs false ctx now
       = .ok ({ sm with states := sm.states.map (fun p => if p.1 == eid then (eid, { o with lastReported := now }) else p),
-                       freshCount := n },
+                       freshCount := if ctx.isSome then sm.freshCount else sm.freshCount + 1 },
              [.stateReported eid now o.lastReported { o with lastReported := now } c now]))
   ∧ HALeanSpec.asyncSet_bridge
 
@@ -200,15 +200,38 @@ namespace HALean.Core.StateMachine
 open Lean HALean.Template
 
 /--PRIMARY SPEC
-A forced `async_set` (`force_update`) is always a change: every event it fires is `state_changed`,
-and the stored state's "last changed" and "last updated" times are the time of the write.
+A forced `async_set` (`force_update`) is always a change: it fires exactly one event,
+`state_changed`, and the stored state's last-changed and last-updated times are the time of the
+write.
 -/
 def _root_.HALeanSpec.force_changes : Prop :=
   ∀ (sm sm' : StateMachine) (eid : String) (v : HALean.Template.Value) (attrs : Option Json) (ctx : Option Context)
     (ts : Int) (evs : List SMEvent),
     sm.asyncSet eid v attrs true ctx ts = .ok (sm', evs) →
-    (∀ ev ∈ evs, ev.eventType = EVENT_STATE_CHANGED) ∧
+    (∃ ev, evs = [ev] ∧ ev.eventType = EVENT_STATE_CHANGED) ∧
     ∃ s, sm'.lookup (lowerAscii eid) = some s ∧ s.lastChanged = ts ∧ s.lastUpdated = ts
+
+end HALean.Core.StateMachine
+
+namespace HALean.Core.StateMachine
+open Lean HALean.Template
+
+/--PRIMARY SPEC
+A successful `async_set` fires exactly one event, at the write's time, with the given context (or
+the next fresh one). It is `state_reported` only for an unforced write of the state the entity
+already has; otherwise it is `state_changed`, carrying the old state and the state now stored under
+the lower-case id.
+-/
+def _root_.HALeanSpec.set_fires_its_event : Prop :=
+  ∀ (sm sm' : StateMachine) (eid : String) (v : Value) (attrs : Option Json) (force : Bool)
+    (ctx : Option Context) (ts : Int) (evs : List SMEvent),
+    sm.asyncSet eid v attrs force ctx ts = .ok (sm', evs) →
+    ∃ ev, evs = [ev] ∧ ev.timeFired = ts ∧
+      (∀ c, ctx = some c → ev.context = c) ∧ (ctx = none → ev.context = sm.freshContext.1) ∧
+      ((ev.eventType = EVENT_STATE_REPORTED ∧ force = false ∧
+          ∃ o st, pyStr v = .ok st ∧ sm.lookup (lowerAscii eid) = some o ∧ o.state = st) ∨
+       (∃ c s, ev = .stateChanged (lowerAscii eid) (sm.lookup (lowerAscii eid)) (some s) c ts ∧
+          sm'.lookup (lowerAscii eid) = some s))
 
 end HALean.Core.StateMachine
 

@@ -1,0 +1,57 @@
+# An `mqtt` trigger payload that reads as a Python bytes literal would become `bytes` in Home
+# Assistant and never equal a received (decoded) payload; the engine refuses it. Every prefix
+# Python's literal syntax accepts for bytes counts (`b`, `B`, `br`, `bR`, `Br`, `BR`, `rb`,
+# `rB`, `Rb`, `RB`), followed by either quote. A payload that only starts with such letters is
+# plain text and matches.
+differential: false
+differential_reason: "checks only that the engine refuses these automations"
+automations:
+  - {id: b_s, triggers: [{trigger: mqtt, topic: a, payload: "b'on'"}], actions: [{event: never}]}
+  - {id: b_d, triggers: [{trigger: mqtt, topic: a, payload: "b\"on\""}], actions: [{event: never}]}
+  - {id: B_s, triggers: [{trigger: mqtt, topic: a, payload: "B'on'"}], actions: [{event: never}]}
+  - {id: B_d, triggers: [{trigger: mqtt, topic: a, payload: "B\"on\""}], actions: [{event: never}]}
+  - {id: br_s, triggers: [{trigger: mqtt, topic: a, payload: "br'on'"}], actions: [{event: never}]}
+  - {id: br_d, triggers: [{trigger: mqtt, topic: a, payload: "br\"on\""}], actions: [{event: never}]}
+  - {id: bR_s, triggers: [{trigger: mqtt, topic: a, payload: "bR'on'"}], actions: [{event: never}]}
+  - {id: bR_d, triggers: [{trigger: mqtt, topic: a, payload: "bR\"on\""}], actions: [{event: never}]}
+  - {id: Br_s, triggers: [{trigger: mqtt, topic: a, payload: "Br'on'"}], actions: [{event: never}]}
+  - {id: Br_d, triggers: [{trigger: mqtt, topic: a, payload: "Br\"on\""}], actions: [{event: never}]}
+  - {id: BR_s, triggers: [{trigger: mqtt, topic: a, payload: "BR'on'"}], actions: [{event: never}]}
+  - {id: BR_d, triggers: [{trigger: mqtt, topic: a, payload: "BR\"on\""}], actions: [{event: never}]}
+  - {id: rb_s, triggers: [{trigger: mqtt, topic: a, payload: "rb'on'"}], actions: [{event: never}]}
+  - {id: rb_d, triggers: [{trigger: mqtt, topic: a, payload: "rb\"on\""}], actions: [{event: never}]}
+  - {id: rB_s, triggers: [{trigger: mqtt, topic: a, payload: "rB'on'"}], actions: [{event: never}]}
+  - {id: rB_d, triggers: [{trigger: mqtt, topic: a, payload: "rB\"on\""}], actions: [{event: never}]}
+  - {id: Rb_s, triggers: [{trigger: mqtt, topic: a, payload: "Rb'on'"}], actions: [{event: never}]}
+  - {id: Rb_d, triggers: [{trigger: mqtt, topic: a, payload: "Rb\"on\""}], actions: [{event: never}]}
+  - {id: RB_s, triggers: [{trigger: mqtt, topic: a, payload: "RB'on'"}], actions: [{event: never}]}
+  - {id: RB_d, triggers: [{trigger: mqtt, topic: a, payload: "RB\"on\""}], actions: [{event: never}]}
+  - {id: plain_b, triggers: [{trigger: mqtt, topic: a, payload: "Bon"}], actions: [{event: plain_b}]}
+  - {id: plain_rb, triggers: [{trigger: mqtt, topic: a, payload: "rbx'on'"}], actions: [{event: plain_rb}]}
+  - {id: plain_u, triggers: [{trigger: mqtt, topic: a, payload: "u'on'"}], actions: [{event: plain_u}]}
+states: []
+expect_init:
+  - {type: unsupported, id: b_s}
+  - {type: unsupported, id: b_d}
+  - {type: unsupported, id: B_s}
+  - {type: unsupported, id: B_d}
+  - {type: unsupported, id: br_s}
+  - {type: unsupported, id: br_d}
+  - {type: unsupported, id: bR_s}
+  - {type: unsupported, id: bR_d}
+  - {type: unsupported, id: Br_s}
+  - {type: unsupported, id: Br_d}
+  - {type: unsupported, id: BR_s}
+  - {type: unsupported, id: BR_d}
+  - {type: unsupported, id: rb_s}
+  - {type: unsupported, id: rb_d}
+  - {type: unsupported, id: rB_s}
+  - {type: unsupported, id: rB_d}
+  - {type: unsupported, id: Rb_s}
+  - {type: unsupported, id: Rb_d}
+  - {type: unsupported, id: RB_s}
+  - {type: unsupported, id: RB_d}
+steps:
+  - {at: 1, send: {type: mqtt, topic: a, payload: "Bon"}, expect: [{type: automation_triggered, id: plain_b}, {type: fire_event, event_type: plain_b}]}
+  - {at: 2, send: {type: mqtt, topic: a, payload: "rbx'on'"}, expect: [{type: automation_triggered, id: plain_rb}, {type: fire_event, event_type: plain_rb}]}
+  - {at: 3, send: {type: mqtt, topic: a, payload: "u'on'"}, expect: [{type: automation_triggered, id: plain_u}, {type: fire_event, event_type: plain_u}]}

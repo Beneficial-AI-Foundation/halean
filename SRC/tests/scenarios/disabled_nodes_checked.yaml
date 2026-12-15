@@ -1,0 +1,58 @@
+# A disabled node (`enabled: false`) is still checked where Home Assistant's schema refuses it
+# (re-review 2, "disabled nodes skip the readers"):
+# - a time condition written as an action goes through the same readers as under `conditions`;
+# - a `condition` action takes no `continue_on_error`;
+# - a `stop` with `error: true` takes no `response_variable`;
+# - a state trigger with both `to` and `not_to`, or both `from` and `not_from`.
+# A disabled node with valid values loads and is skipped.
+differential: false
+differential_reason: "HA refuses the whole configuration at load; HALean refuses each automation on its own"
+automations:
+  - id: disabled_time_action
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{condition: time, after: 79200, enabled: false}, {event: never}]
+  - id: disabled_time_action_empty
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{condition: time, enabled: false}, {event: never}]
+  - id: disabled_time_action_weekday
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{condition: time, weekday: [bogus], enabled: false}, {event: never}]
+  - id: disabled_condition_coe
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{condition: state, entity_id: light.k, state: "on", continue_on_error: true, enabled: false}, {event: never}]
+  - id: disabled_stop_response
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{stop: "halt", error: true, response_variable: r, enabled: false}, {event: never}]
+  - id: disabled_to_not_to
+    triggers:
+      - {trigger: state, entity_id: light.k, to: "on", not_to: "off", enabled: false}
+      - {trigger: event, event_type: e1}
+    actions: [{event: never}]
+  - id: disabled_from_not_from
+    triggers:
+      - {trigger: state, entity_id: light.k, from: "on", not_from: null, enabled: false}
+      - {trigger: event, event_type: e1}
+    actions: [{event: never}]
+  - id: disabled_ok
+    triggers:
+      - {trigger: state, entity_id: light.k, to: "on", not_from: "on", enabled: false}
+      - {trigger: time, enabled: false}
+      - {trigger: event, event_type: e1}
+    actions:
+      - {condition: time, after: "23:59:59", enabled: false}
+      - {condition: state, entity_id: light.k, state: "never", enabled: false}
+      - {stop: "halt", error: true, enabled: false}
+      - {stop: "halt", response_variable: r, enabled: false}
+      - {event: disabled_ok}
+states:
+  - {entity_id: light.k, state: "off"}
+expect_init:
+  - {type: unsupported, id: disabled_time_action}
+  - {type: unsupported, id: disabled_time_action_empty}
+  - {type: unsupported, id: disabled_time_action_weekday}
+  - {type: unsupported, id: disabled_condition_coe}
+  - {type: unsupported, id: disabled_stop_response}
+  - {type: unsupported, id: disabled_to_not_to}
+  - {type: unsupported, id: disabled_from_not_from}
+steps:
+  - {at: 1, send: {type: event, event_type: e1}, expect: [{type: automation_triggered, id: disabled_ok}, {type: fire_event, event_type: disabled_ok}]}

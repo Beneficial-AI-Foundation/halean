@@ -38,7 +38,27 @@ theorem park_ready_ext (h : Hass) (t : Nat) (w : Wait) : ∃ extra, (h.park t w)
   | round => exact ⟨[], by simp [Hass.park]⟩
 
 
+/-- Parking the main task keeps its frames and queues its own step, or adds it to the waiters of
+the future it awaits. -/
+theorem parkMainParks_holds : ParkMainParks parkMain := by
+  intro h w k
+  refine ⟨?_, ?_, ?_⟩
+  · cases w with
+    | soon => rfl
+    | fut f =>
+      cases hf : ({ h with mainCont := k } : Hass).futOf f with
+      | pending ws => simp [parkMain, Hass.park, hf, Hass.setFut]
+      | done => simp [parkMain, Hass.park, hf, Hass.enqueue]
+    | round => rfl
+  · rintro rfl; rfl
+  · rintro f ws rfl hf
+    have hf' : ({ h with mainCont := k } : Hass).futOf f = .pending ws := hf
+    unfold parkMain Hass.park
+    simp only [hf']
+    simp [Hass.setFut, Hass.futOf]
+
 theorem resume_main_fifo_loop : (HALeanSpec.resume_main_fifo) := by
+  refine ⟨?_, parkMainParks_holds⟩
   intro n now h acc rest hr
   have hpre := resume_main_fifo FUEL now h rest
   generalize hres : resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none) = r at hpre ⊢

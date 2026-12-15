@@ -18,8 +18,6 @@ import SPEC.HALeanSpec.SECONDARY_SPECS.EventDelivery
 
 namespace HALean.Core.EventBus
 
--- Review 2: `once_leaves_table` (a one-time listener that received its event is out of the table
--- for good) is skipped: its proof is open.
 /--PRIMARY SPEC
 Starting from a new event bus, after any sequence of operations, every delivery marked as a
 one-time delivery goes to a listener at most once, and a listener registered with a top-level
@@ -91,7 +89,17 @@ def _root_.HALeanSpec.snapshot_match_all : Prop :=
       (dispatch now { b with dispatching := true, queuedCount := 0 } (mkQueued now f ctx))
       with dispatching := false }) ∧
   -- bridge (joined core): a fire when nothing is dispatching delivers in snapshot order
-  HALeanSpec.fireInternal_first
+  HALeanSpec.fireInternal_first ∧
+  -- a bus dispatch delivers to exactly the deliverable snapshot listeners, in order, one event
+  -- (`deliveries` is newest first)
+  (∀ (now : Nat) (b : Bus) (q : Queued),
+    (dispatch now b q).deliveries =
+      ((HALean.Core.Hass.deliverable q.data b.onceRemoved (snapshot b.listeners q.eventType)).map
+        (fun j => ({ job := j.key, once := j.once, listener := j.listener,
+                     event := (makeEvent b q).2 } : Delivery))).reverse ++ b.deliveries) ∧
+  -- a fire from outside a delivery dispatches every event queued meanwhile
+  (∀ (now : Nat) (b b' : Bus) (f : FireArgs) (ctx : Option Context),
+    b.dispatching = false → b.queue = [] → asyncFire now b f ctx = .ok b' → b'.queue = [])
 
 end HALean.Core.EventBus
 
@@ -100,8 +108,9 @@ namespace HALean.Core.EventBus
 /--PRIMARY SPEC
 Running the remove callback of a listener whose number was already handed out, which is stored at
 most once and only under its own event type, in a table without repeated event types, takes it out
-of the table for good: its number is never handed out again, and it receives no event from then on,
-whatever operations follow.
+of the table for good: its number is never handed out again, and it receives no event in any
+operation that follows. (A listener whose remove callback another listener runs while an event is
+being delivered still receives that event, as in Home Assistant.)
 -/
 def _root_.HALeanSpec.unsub_gone : Prop :=
   ∀ {b : Bus} {et : String} {k : Nat} (_hk : k < b.nextKey)
@@ -119,10 +128,18 @@ namespace HALean.Core.EventBus
 /--PRIMARY SPEC
 Starting from a new event bus, a one-time listener (`listen_once`) that has received its event is
 out of the listener table for good, whatever operations follow: no listener in the table has its
-number, and that number is never handed out again.
+number, and that number is never handed out again. A listener registered with a top-level
+`listen_once` is out of the table for good as soon as it has received any event.
 -/
 def _root_.HALeanSpec.once_leaves_table : Prop :=
-  ∀ (ops : List (Nat × Op)) (k : Nat),
-    (∃ d ∈ (run Bus.new ops).deliveries, d.job = k ∧ d.once = true) → Gone k (run Bus.new ops)
+  (∀ (ops : List (Nat × Op)) (k : Nat),
+    (∃ d ∈ (run Bus.new ops).deliveries, d.job = k ∧ d.once = true) → Gone k (run Bus.new ops))
+  -- a listener registered by a top-level `listen_once`, by its number
+  ∧ (∀ (ops : List (Nat × Op)) (now : Nat) (id et : String) (react : List Reaction) (rt : Option Nat)
+      (later : List (Nat × Op)),
+      0 < jobCount (run Bus.new ops).nextKey
+        (run Bus.new (ops ++ (now, .call (.listen id et true none none react rt)) :: later)).deliveries →
+      Gone (run Bus.new ops).nextKey
+        (run Bus.new (ops ++ (now, .call (.listen id et true none none react rt)) :: later)))
 
 end HALean.Core.EventBus

@@ -169,9 +169,8 @@ theorem processLine_ok_output (sv : Service) (line : String) (i : Input)
   simp only [processLine, h, field?_mkObj']
   constructor
   · simp
-  · refine ⟨((sv.step i).2.2.map fun (x : String × String) =>
-        Json.mkObj [("type", Json.str "unsupported"), ("id", Json.str x.1),
-          ("reason", Json.str x.2)]) ++ (sv.step i).2.1.map Cmd.toJson |>.toArray, ?_, by simp⟩
+  · refine ⟨(sv.step i).2.2.map Rejected.toJson ++ (sv.step i).2.1.map Cmd.toJson |>.toArray,
+      ?_, by simp⟩
     simp
 
 end HALean.Script

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["pyyaml", "websockets>=13"]
+# dependencies = ["pyyaml", "websockets>=13", "tzdata"]
 # ///
 """Thin, unverified I/O shell between Home Assistant and the Lean engine.
 
@@ -24,11 +24,24 @@ only; it never feeds back into the engine's decisions.
 
 Automations the engine does not support are reported and left to HA. For the
 ones it runs, turn the HA copy off (automation.turn_off) so they don't run twice.
+The bridge itself leaves two kinds in HA (they are reported like the others):
+an automation with `initial_state`, because HA sets its own copy on or off
+again at every start, and one with a webhook trigger (see below).
+
+HA_TOKEN must belong to an admin user: HA lets only admins subscribe to all
+events. If HA refuses the subscription the bridge stops with an error.
+
+The bridge does not reconnect. When the connection to HA closes (HA restarts
+on every update) it exits with a non-zero code: run it under a restart policy
+(systemd `Restart=always`, Docker `restart: always`).
+
+Times are in HA's time zone (`time_zone` of its configuration), not in the
+zone of the machine the bridge runs on.
 
 MQTT triggers are fed through HA's MQTT connection: the bridge subscribes with
 `mqtt/subscribe` (needs an admin token). Webhook triggers cannot be fed: HA
 receives the HTTP request itself and its WebSocket API does not pass it on, so
-automations with webhook triggers should stay in HA (the bridge warns).
+an automation or script with a webhook trigger stays in HA.
 
 --scripts runs scripts.yaml in the same engine (halean-script): the engine's
 automations then call these scripts, not HA's. HA's WebSocket API cannot
@@ -51,12 +64,13 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import websockets
 
-from protocol import protocol_automations, protocol_scripts
+from protocol import is_placeholder_refusal, label, protocol_automations, protocol_scripts
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -99,9 +113,36 @@ INVALID_TRANSLATION_KEYS = {"service_does_not_support_response", "service_lacks_
                             "child_service_not_found"}
 
 
+class HAClosed(Exception):
+    """Home Assistant closed the connection."""
+
+
+# Home Assistant's time zone (`use_time_zone`); None: this machine's zone
+_ZONE: tzinfo | None = None
+
+
+def use_time_zone(name) -> None:
+    """Use Home Assistant's configured time zone for the UTC offset the engine
+    gets with every input. A `time` trigger at 07:00 means 07:00 there, not on
+    the machine the bridge runs on (a server or container is often on UTC)."""
+    global _ZONE
+    if not isinstance(name, str) or not name:
+        _LOG.warning("Home Assistant did not report its time zone: using this machine's zone, "
+                     "so times are wrong if the two differ")
+        return
+    try:
+        _ZONE = ZoneInfo(name)
+    except (OSError, ValueError) as e:  # ZoneInfoNotFoundError is a KeyError
+        raise SystemExit(f"cannot use Home Assistant's time zone {name!r}: {e}") from None
+    except KeyError:
+        raise SystemExit(f"Home Assistant's time zone {name!r} is not in this machine's time zone "
+                         "database: install the Python package `tzdata`") from None
+
+
 def now_fields() -> dict:
     t = time.time()
-    off = datetime.now().astimezone().utcoffset()
+    local = datetime.fromtimestamp(t, _ZONE) if _ZONE else datetime.fromtimestamp(t).astimezone()
+    off = local.utcoffset()
     return {"now": int(t * 1000), "tz": int(off.total_seconds()) if off else 0}
 
 
@@ -143,9 +184,11 @@ class Engine:
         self.lock = asyncio.Lock()
 
     async def start(self) -> None:
+        # one reply is one line, and the reply to `init` names every refused
+        # automation with its reason: far more than asyncio's 64 KiB default
         self.proc = await asyncio.create_subprocess_exec(
-            str(self.path), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
-        )
+            str(self.path), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            limit=1 << 30)
 
     async def stop(self) -> None:
         """Close the engine's pipes and wait for it, while the event loop is
@@ -193,8 +236,28 @@ class Bridge:
         self.pending: dict[int, asyncio.Future] = {}
         # ids of our `mqtt/subscribe` subscriptions
         self.mqtt_ids: set[int] = set()
+        self.closed = False
+        self.tasks: set[asyncio.Task] = set()
+
+    def spawn(self, coro) -> None:
+        """Run `coro` in the background. The task is kept until it is done (the
+        event loop holds tasks weakly), and a failure is logged; a request cut
+        off because HA closed the connection is not, since `main` reports
+        the close."""
+        task = asyncio.create_task(coro)
+        self.tasks.add(task)
+
+        def done(t: asyncio.Task) -> None:
+            self.tasks.discard(t)
+            if not t.cancelled() and (err := t.exception()) is not None and not isinstance(
+                    err, (HAClosed, websockets.exceptions.ConnectionClosed)):
+                _LOG.error("background task failed", exc_info=err)
+
+        task.add_done_callback(done)
 
     async def request(self, payload: dict) -> dict:
+        if self.closed:
+            raise HAClosed("Home Assistant closed it")
         msg_id = next(self.ids)
         fut = asyncio.get_running_loop().create_future()
         self.pending[msg_id] = fut
@@ -205,7 +268,7 @@ class Bridge:
         """Show engine activity in HA via the status entity. Fire and forget."""
         if not self.status_entity or self.dry_run:
             return
-        asyncio.create_task(self.request({"type": "call_service",
+        self.spawn(self.request({"type": "call_service",
             "domain": self.status_entity.split(".")[0], "service": "set_value",
             "service_data": {"value": status[:255]},
             "target": {"entity_id": self.status_entity}}))
@@ -214,14 +277,14 @@ class Bridge:
         for c in cmds:
             kind = c["type"]
             if kind == "call_service":
-                asyncio.create_task(self.call_service(c))
+                self.spawn(self.call_service(c))
             elif kind == "fire_event":
                 if self.dry_run:
                     _LOG.info("[dry-run] fire_event %s %s", c["event_type"], c["data"])
                 else:
                     # a task, not an await: this may run inside reader(), which
                     # is the coroutine that resolves the request's result
-                    asyncio.create_task(self.request({"type": "fire_event",
+                    self.spawn(self.request({"type": "fire_event",
                         "event_type": c["event_type"], "event_data": c["data"]}))
             elif kind == "log":
                 level = getattr(logging, c["level"].upper(), logging.INFO)
@@ -233,13 +296,14 @@ class Bridge:
                 self.runs += 1
                 self.announce(f"#{self.runs} {c['name']}")
             elif kind == "unsupported":
+                # after a `reload`; the refusals of the `init` are reported by `_start`
                 _LOG.warning("%s stays in HA: %s", c["id"], c["reason"])
             elif kind == "set_state":
                 # a script entity the engine owns (--scripts)
                 if self.dry_run:
                     _LOG.info("[dry-run] set_state %s %s", c["entity_id"], c["state"])
                 else:
-                    asyncio.create_task(self.set_state(c))
+                    self.spawn(self.set_state(c))
             elif kind == "call_done":
                 pass  # answers to `call` inputs, which the bridge does not send
 
@@ -285,7 +349,9 @@ class Bridge:
     async def subscribe_mqtt(self, filters: list[tuple[str, int]]) -> None:
         """`mqtt/subscribe` (admin only): HA forwards every message on these
         filters, retained ones included, which the engine dispatches to its
-        mqtt triggers."""
+        mqtt triggers. A refused subscription stops the bridge: the engine
+        already runs the automations with mqtt triggers, and they would
+        never fire."""
         for topic, qos in filters:
             msg_id = next(self.ids)
             self.mqtt_ids.add(msg_id)
@@ -295,11 +361,24 @@ class Bridge:
                                            "topic": topic, "qos": qos}))
             res = await fut
             if not res.get("success"):
-                self.mqtt_ids.discard(msg_id)
-                _LOG.error("mqtt/subscribe %s failed (is the MQTT integration set up?): %s",
-                           topic, res.get("error"))
+                raise SystemExit(
+                    f"Home Assistant refused mqtt/subscribe {topic}, so the automations with mqtt "
+                    "triggers would never fire (is the MQTT integration set up, and does HA_TOKEN "
+                    f"belong to an admin user?): {res.get('error')}")
 
     async def reader(self) -> None:
+        """Read HA's messages until the connection closes, then fail every
+        request still waiting for its result."""
+        try:
+            await self._read()
+        finally:
+            self.closed = True
+            pending, self.pending = self.pending, {}
+            for fut in pending.values():
+                if not fut.done():
+                    fut.set_exception(HAClosed("Home Assistant closed it"))
+
+    async def _read(self) -> None:
         async for raw in self.ws:
             msg = json.loads(raw)
             if msg.get("type") == "result" and msg.get("id") in self.pending:
@@ -342,6 +421,26 @@ def _triggers(node, platform: str) -> list[dict]:
     return found
 
 
+def bridge_refusal(config) -> str | None:
+    """Why the bridge leaves an automation or script in HA although the engine
+    could load it, or None.
+
+    * `initial_state`: at every start HA sets its own copy on (`true`) or off
+      (`false`) again, whatever it was before. The engine has no on/off
+      state, so it would act next to HA's copy, or while HA keeps it off.
+    * a webhook trigger (also in a `wait_for_trigger`): the bridge cannot
+      feed it, so running the automation's other triggers here would either
+      act twice (HA's copy left on for the webhook) or lose the webhook."""
+    if not isinstance(config, dict):
+        return None
+    if "initial_state" in config:
+        return ("it sets `initial_state`: Home Assistant turns its own copy on or off at every "
+                "start, which the engine cannot follow")
+    if _triggers(config, "webhook"):
+        return "it has a webhook trigger, which the bridge cannot feed"
+    return None
+
+
 def mqtt_filters(automations, scripts) -> list[tuple[str, int]]:
     """What the bridge subscribes to when there are mqtt triggers: `#`, plus
     `<level>/#` for each `$` top level a trigger names (`#` does not match
@@ -349,8 +448,11 @@ def mqtt_filters(automations, scripts) -> list[tuple[str, int]]:
     trigs = _triggers([automations, scripts], "mqtt")
     if not trigs:
         return []
-    qos = max(int(t.get("qos", 0)) if str(t.get("qos", 0)).strip().isdigit() else 0
-              for t in trigs)
+    def qos_of(t: dict) -> int:
+        q = str(t.get("qos", 0)).strip()  # `isdigit` alone also accepts "²", which int() refuses
+        return int(q) if q.isascii() and q.isdigit() else 0
+
+    qos = max(qos_of(t) for t in trigs)
     dollar = sorted({str(t["topic"]).split("/")[0] for t in trigs
                      if str(t.get("topic", "")).startswith("$")})
     return [("#", qos)] + [(f"{level}/#", qos) for level in dollar]
@@ -375,6 +477,16 @@ async def main() -> None:
         scripts = (yaml.safe_load(args.scripts.read_text()) or {}) if args.scripts else None
     except (OSError, yaml.YAMLError) as e:
         raise SystemExit(f"cannot read the configuration: {e}") from None
+    # a file of the wrong shape runs nothing of its own; the other file still runs
+    if isinstance(automations, dict):
+        automations = [automations]  # one automation, as HA's `ensure_list` reads it
+    elif not isinstance(automations, list):
+        _LOG.error("%s is not a list of automations: none of them is run", args.automations)
+        automations = []
+    if scripts is not None and not isinstance(scripts, dict):
+        _LOG.error("%s is not a mapping of scripts (`object_id: config`): none of them is run, "
+                   "keep them in HA", args.scripts)
+        scripts = {}
     engine = Engine(SCRIPT_ENGINE if scripts is not None else ENGINE)
     try:
         await engine.start()
@@ -388,8 +500,10 @@ async def main() -> None:
         try:
             async with ws:
                 await _run(ws, engine, args, token, automations, scripts)
-        except websockets.exceptions.ConnectionClosed as e:
-            raise SystemExit(f"the connection to Home Assistant at {url} closed: {_why(e)}") from None
+        except (websockets.exceptions.ConnectionClosed, HAClosed) as e:
+            # no reconnect: a non-zero exit, for a restart policy to act on
+            raise SystemExit(f"the connection to Home Assistant at {url} closed: {_why(e)}. "
+                             "The bridge does not reconnect: restart it") from None
     finally:
         await engine.stop()
 
@@ -410,44 +524,89 @@ async def _run(ws, engine: Engine, args, token: str, automations, scripts) -> No
         raise SystemExit(f"authentication failed: {auth}")
 
     bridge = Bridge(ws, engine, args.dry_run, args.status_entity)
-    reader = asyncio.create_task(bridge.reader())
+    tasks = [asyncio.create_task(bridge.reader())]
+    try:
+        await _start(bridge, engine, automations, scripts)
+        tasks.append(asyncio.create_task(bridge.ticker()))
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in tasks:
+            if t.done():
+                t.result()  # the error that ended it, if any
+        # the reader ended without an error: HA closed the connection cleanly,
+        # as it does when it stops or restarts
+        raise HAClosed("Home Assistant closed it")
+    finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _start(bridge: Bridge, engine: Engine, automations, scripts) -> None:
+    """Load the engine with HA's states and the configuration, subscribe to
+    HA's events and report what runs."""
     states = (await bridge.request({"type": "get_states"}))["result"]
     config = (await bridge.request({"type": "get_config"})).get("result") or {}
-    # an automation (or script) the bridge cannot send as JSON is refused on
-    # its own, like one the engine reports `unsupported`: the others still run
-    not_sent: list[list[str]] = []
-    sent = protocol_automations(automations, not_sent)
+    use_time_zone(config.get("time_zone"))
+    # an automation (or script) the bridge cannot send as JSON, or leaves in
+    # HA itself (`bridge_refusal`), is refused on its own, like one the engine
+    # reports `unsupported`: the others still run
+    autos_out: list[list[str]] = []  # [label, reason] of each automation not run
+    scripts_out: list[list[str]] = []
+    sent = protocol_automations(automations, autos_out, bridge_refusal)
+    held = len(autos_out)  # automations replaced by a placeholder
     init = {"type": "init", "automations": sent,
             "states": [to_engine_state(s) for s in states], **now_fields(),
             # HA's location, for the sun trigger
             "location": {k: config.get(k) for k in ("latitude", "longitude", "elevation")}}
     if scripts is not None:
-        init["scripts"] = protocol_scripts(scripts, not_sent)
-    for label, reason in not_sent:
-        _LOG.warning("%s stays in HA: %s", label, reason)
-    cmds = await engine.send(init, required=True)
-    await bridge.handle_cmds(cmds)
-    # what runs: what was sent, less what the engine reported `unsupported`
-    script_keys = set(scripts or {})
-    refused = [label for label, _ in not_sent if label not in script_keys] + [
-        str(c["id"]) for c in cmds if c["type"] == "unsupported" and c["id"] not in script_keys]
-    running = max(len(automations) - len(refused), 0)
-    await bridge.request({"type": "subscribe_events"})  # all events
-    if filters := mqtt_filters(automations, scripts):
+        init["scripts"] = protocol_scripts(scripts, scripts_out, bridge_refusal)
+    replies = await engine.send(init, required=True)
+    # the engine refuses each placeholder; the bridge has reported those itself
+    cmds = [c for c in replies if not is_placeholder_refusal(c)]
+    if len(replies) - len(cmds) != held:
+        raise SystemExit(f"the engine did not refuse the {held} automations the bridge left out "
+                         f"(it refused {len(replies) - len(cmds)}), so nothing is running")
+    # the engine says what each refusal is (`kind`) and, for an automation,
+    # its position (`index`): an id may be missing, or equal to a script's key
+    for c in cmds:
+        if c["type"] == "unsupported":
+            if c.get("kind") == "script":
+                scripts_out.append([str(c["id"]), c["reason"]])
+            else:
+                i = c["index"]
+                autos_out.append([label(automations[i], i), c["reason"]])
+    for name, reason in autos_out:
+        _LOG.warning("%s stays in HA: %s", name, reason)
+    for name, reason in scripts_out:
+        _LOG.warning("script %s stays in HA: %s", name, reason)
+    await bridge.handle_cmds([c for c in cmds if c["type"] != "unsupported"])
+    refused = [name for name, _ in autos_out]
+    running = len(automations) - len(refused)
+    # all events. HA allows this to admin users only; without it no event
+    # reaches the engine and no automation runs
+    sub = await bridge.request({"type": "subscribe_events"})
+    if not sub.get("success"):
+        raise SystemExit("Home Assistant refused the event subscription, so no automation would "
+                         f"run (HA_TOKEN must belong to an admin user): {sub.get('error')}")
+    # from what was sent: what stays in HA needs no subscription
+    if filters := mqtt_filters(sent, init.get("scripts")):
         await bridge.subscribe_mqtt(filters)
-    # HA's WebSocket API has no way to receive webhook requests (only to
-    # send one, `webhook/handle`), so webhook triggers never fire here
-    for a in automations:
-        if isinstance(a, dict) and _triggers(a, "webhook"):
-            _LOG.warning("%s has a webhook trigger, which the bridge cannot feed: keep it in HA",
-                         a.get("id", a.get("alias", "?")))
-    _LOG.info("engine running %d of %d automations%s", running, len(automations),
-              f" (with {len(scripts)} scripts loaded)" if scripts is not None else "")
+    counts = f"{running} of {len(automations)} automations"
+    if scripts is not None:
+        counts += f" and {len(scripts) - len(scripts_out)} of {len(scripts)} scripts"
+    _LOG.info("engine running %s", counts)
     if refused:
         _LOG.warning("not run by the engine, keep these on in HA: %s", ", ".join(refused))
-    bridge.announce(f"engine started with {running} of {len(automations)} automations"
-                    + (f"; not run: {', '.join(refused)}" if refused else ""))
-    await asyncio.gather(reader, bridge.ticker())
+    if scripts_out:
+        _LOG.warning("scripts not run by the engine, keep these in HA's scripts.yaml: %s",
+                     ", ".join(name for name, _ in scripts_out))
+    status = f"engine started with {counts}"
+    if refused or scripts_out:
+        full = status + "; not run: " + ", ".join(refused + [f"script {n}" for n, _ in scripts_out])
+        # the status entity holds 255 characters: never show a list cut short
+        status = full if len(full) <= 255 else (
+            status + f"; {len(refused) + len(scripts_out)} not run: see the bridge's log")
+    bridge.announce(status)
 
 
 if __name__ == "__main__":

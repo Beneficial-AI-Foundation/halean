@@ -6,6 +6,8 @@
 # - An entity bound goes through `cv.entity_domain`: lower-cased, a valid entity
 #   id, and of a listed domain.
 # - An unquoted `after: 22:00:00` is the number 79200 in YAML 1.1: refused.
+# - A time trigger's `at` entity must be an `input_datetime` or a `sensor`, written as text or
+#   as a mapping; an accepted one is lower-cased and fires at the time its entity gives.
 # Each refused automation is refused on its own; the others run.
 # t0 = Tuesday 22:13:20 UTC.
 automations:
@@ -59,6 +61,12 @@ automations:
   - id: at_bad_id
     triggers: [{trigger: time, at: {entity_id: sensor.A-B}}]
     actions: [{event: at_bad_id}]
+  - id: at_wrong_domain_text
+    triggers: [{trigger: time, at: light.kitchen}]
+    actions: [{event: at_wrong_domain_text}]
+  - id: at_wrong_domain_mapping
+    triggers: [{trigger: time, at: {entity_id: light.kitchen}}]
+    actions: [{event: at_wrong_domain_mapping}]
   # accepted, as in HA: the id is lower-cased and the bound applies
   - id: upper_time
     triggers: [{trigger: event, event_type: go}]
@@ -67,16 +75,20 @@ automations:
   - id: upper_time_else
     triggers: [{trigger: event, event_type: go}]
     actions:
-      - if: [{condition: time, before: " Time.Alarm "}]
-        then: [{event: before_alarm}]
-        else: [{event: after_alarm}]
+      # the id is found only when it is stripped and lower-cased (a failed lookup would take
+      # the `else` branch)
+      - if: [{condition: time, after: " Time.Alarm "}]
+        then: [{event: after_alarm}]
+        else: [{event: before_alarm}]
   - id: upper_threshold
     triggers: [{trigger: event, event_type: go}]
     conditions: [{condition: numeric_state, entity_id: sensor.n, above: SENSOR.LIMIT}]
     actions: [{event: upper_threshold}]
   - id: upper_at
     triggers: [{trigger: time, at: Sensor.Wake}, {trigger: time, at: {entity_id: INPUT_DATETIME.Wake}}]
-    actions: [{event: upper_at}]
+    actions:
+      - event: upper_at
+        event_data: {entity: "{{ trigger.entity_id }}"}
   - id: weekday_only
     triggers: [{trigger: event, event_type: go}]
     conditions: [{condition: time, weekday: [tue]}]
@@ -86,6 +98,9 @@ states:
   - {entity_id: sensor.limit, state: "5"}
   - {entity_id: time.alarm, state: "22:00:00"}
   - {entity_id: light.kitchen, state: "on"}
+  - {entity_id: sensor.wake, state: "2023-11-14T22:13:25+00:00", attributes: {device_class: timestamp}}
+  - {entity_id: input_datetime.wake, state: "22:13:30",
+     attributes: {has_date: false, has_time: true, hour: 22, minute: 13, second: 30}}
 expect_init:
   - {type: unsupported, id: no_threshold}
   - {type: unsupported, id: null_threshold}
@@ -100,6 +115,8 @@ expect_init:
   - {type: unsupported, id: two_entities}
   - {type: unsupported, id: threshold_domain}
   - {type: unsupported, id: at_bad_id}
+  - {type: unsupported, id: at_wrong_domain_text}
+  - {type: unsupported, id: at_wrong_domain_mapping}
 steps:
   - at: 1
     send: {type: event, event_type: go}
@@ -112,3 +129,14 @@ steps:
       - {type: fire_event, event_type: upper_threshold}
       - {type: automation_triggered, id: weekday_only}
       - {type: fire_event, event_type: weekday_only}
+  # `upper_at` fires at the time each of its (lower-cased) entities gives
+  - at: 6
+    send: {type: tick}
+    expect:
+      - {type: automation_triggered, id: upper_at}
+      - {type: fire_event, event_type: upper_at, data: {entity: sensor.wake}}
+  - at: 11
+    send: {type: tick}
+    expect:
+      - {type: automation_triggered, id: upper_at}
+      - {type: fire_event, event_type: upper_at, data: {entity: input_datetime.wake}}

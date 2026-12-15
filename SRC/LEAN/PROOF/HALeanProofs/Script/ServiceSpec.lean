@@ -190,18 +190,24 @@ theorem Service.step_engine (sv : Service) (ev : Automation.Input)
 /-! ### What an input can change -/
 
 private theorem mem_errors {α : Type} (l : List (String × Except String α))
-    (f : String × Except String α → Option (String × String))
-    (hf1 : ∀ k m, f (k, .error m) = some (k, m)) (hf2 : ∀ k a, f (k, .ok a) = none)
-    (k why : String) : (k, why) ∈ l.filterMap f ↔ (k, Except.error why) ∈ l := by
+    (f : String × Except String α → Option Rejected)
+    (hf1 : ∀ k m, f (k, .error m) = some { id := k, reason := m }) (hf2 : ∀ k a, f (k, .ok a) = none)
+    (x : Rejected) :
+    x ∈ l.filterMap f ↔ x.index = none ∧ (x.id, Except.error x.reason) ∈ l := by
   simp only [List.mem_filterMap]
   constructor
   · rintro ⟨⟨k', r⟩, hm, he⟩
     cases r with
     | error m =>
-      simp only [hf1, Option.some.injEq, Prod.mk.injEq] at he; obtain ⟨rfl, rfl⟩ := he; exact hm
+      simp only [hf1, Option.some.injEq] at he; subst he; exact ⟨rfl, hm⟩
     | ok _ => simp [hf2] at he
-  · intro hm
-    exact ⟨_, hm, hf1 _ _⟩
+  · rintro ⟨hi, hm⟩
+    refine ⟨_, hm, ?_⟩
+    rw [hf1]
+    cases x
+    simp only at hi
+    subst hi
+    rfl
 
 /-- Engine inputs and service calls never touch the restore data or the
 remembered automation configs, and reject nothing. -/
@@ -225,25 +231,25 @@ theorem Service.step_reload_configs (sv : Service) (scripts : List (String × Js
   rfl
 
 /-- A reload rejects exactly the scripts `decodeAll` refuses, each under
-its own key. -/
+its own key, as a script (no `index`). -/
 theorem Service.step_reload_rejected (sv : Service) (scripts : List (String × Json))
-    (now : Instant) (k why : String) :
-    (k, why) ∈ (sv.step (.reload scripts now)).2.2 ↔
-      (k, Except.error why) ∈ decodeAll scripts sv.automationConfigs := by
+    (now : Instant) (x : Rejected) :
+    x ∈ (sv.step (.reload scripts now)).2.2 ↔
+      x.index = none ∧ (x.id, Except.error x.reason) ∈ decodeAll scripts sv.automationConfigs := by
   simp only [Service.step]
   split
-  exact mem_errors _ _ (fun _ _ => rfl) (fun _ _ => rfl) k why
+  exact mem_errors _ _ (fun _ _ => rfl) (fun _ _ => rfl) x
 
 /-- `init` reports the automations that were rejected before, then exactly
 the scripts `decodeAll` refuses; it remembers the automation configs, and
 restores `last_triggered` only from `script.*` states. -/
 theorem Service.step_init (sv : Service) (scripts : List (String × Json))
     (states : List EntityState) (now : Instant) (loc : Option Sun.Observer)
-    (autos : List Automation) (badAutos : List (String × String)) (cfgs : List Json)
-    (r : Service × List Cmd × List (String × String))
+    (autos : List Automation) (badAutos : List Rejected) (cfgs : List Json)
+    (r : Service × List Cmd × List Rejected)
     (hr : sv.step (.init scripts states now loc autos badAutos cfgs) = r) :
-    (∀ k why, (k, why) ∈ r.2.2 ↔
-      (k, why) ∈ badAutos ∨ (k, Except.error why) ∈ decodeAll scripts cfgs) ∧
+    (∀ x, x ∈ r.2.2 ↔
+      x ∈ badAutos ∨ (x.index = none ∧ (x.id, Except.error x.reason) ∈ decodeAll scripts cfgs)) ∧
     r.1.automationConfigs = cfgs ∧
     (∀ eid us, (eid, us) ∈ r.1.restored →
       eid.startsWith "script." = true ∧
@@ -252,9 +258,9 @@ theorem Service.step_init (sv : Service) (scripts : List (String × Json))
   split at hr
   subst hr
   refine ⟨?_, rfl, ?_⟩
-  · intro k why
+  · intro x
     simp only [List.mem_append]
-    exact or_congr Iff.rfl (mem_errors _ _ (fun _ _ => rfl) (fun _ _ => rfl) k why)
+    exact or_congr Iff.rfl (mem_errors _ _ (fun _ _ => rfl) (fun _ _ => rfl) x)
   · intro eid us hm
     simp only [List.mem_filterMap] at hm
     obtain ⟨s, hs, he⟩ := hm

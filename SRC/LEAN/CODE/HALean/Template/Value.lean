@@ -104,8 +104,10 @@ def floatFrac (f : Float) : Bool × Nat × Nat :=
 
 def natDigits (n : Nat) : Nat := (toString n).length
 
-/-- The shortest digit string that reads back as `f` (CPython's `repr`),
-with `decpt` such that `|f| = 0.d1d2... * 10^decpt`. `f` finite, nonzero. -/
+/-- A short digit string that reads back as `f`, meant to be CPython's `repr` (the
+shortest such string). Known difference: it is not always the shortest, e.g. `2 ** -24` prints as
+`5.9604644775390625e-08` where Python gives `5.960464477539063e-08` (see the spec
+`set_then_get`). With `decpt` such that `|f| = 0.d1d2... * 10^decpt`. `f` finite, nonzero. -/
 def shortestDigits (f : Float) : String × Int := Id.run do
   let (neg, num, den) := floatFrac f
   -- k = floor(log10 (num/den))

@@ -29,10 +29,6 @@ def SCRIPT_KEYS : List String :=
 def FIELD_KEYS : List String :=
   ["advanced", "default", "description", "example", "name", "required", "selector"]
 
-/-- `_MAX_EXCEEDED_CHOICES`: `LOGSEVERITY` keys and `SILENT`. -/
-def MAX_EXCEEDED_CHOICES : List String :=
-  ["CRITICAL", "FATAL", "ERROR", "WARNING", "WARN", "INFO", "DEBUG", "NOTSET", "SILENT"]
-
 /-- `cv.string` for the values HALean accepts: strings and numbers. -/
 def cvString (what : String) : Json → D String
   | .str s => pure s
@@ -156,12 +152,7 @@ def decodeScript (key : String) (j : Json) (extraNames : List String := []) :
       match v with
       | .num n => if n.exponent != 0 || n.mantissa < 1 then throw "stored_traces must be a positive integer"
       | _ => throw "stored_traces must be a positive integer"
-  let mode ← match field? j "mode" with
-    | none | some (.str "single") => pure Mode.single
-    | some (.str "restart") => pure .restart
-    | some (.str "queued") => pure .queued
-    | some (.str "parallel") => pure .parallel
-    | some m => throw s!"value must be one of ['parallel', 'queued', 'restart', 'single'] for dictionary value @ data['mode'], got {m.compress}"
+  let mode ← modeOf j
   -- `vol.All(vol.Coerce(int), vol.Range(min=2))`
   let maxRuns ← match field? j "max" with
     | none => pure 10
@@ -170,11 +161,9 @@ def decodeScript (key : String) (j : Json) (extraNames : List String := []) :
         if i < 2 then throw "value must be at least 2 for dictionary value @ data['max']"
         else pure i.toNat
       | none => throw s!"expected int for dictionary value @ data['max'], got {v.compress}"
-  if let some me := field? j "max_exceeded" then
-    let s ← cvString "max_exceeded" me
-    -- the engine always logs a refused run at `warning`, HA's default: any other level, and
-    -- `silent`, is outside the supported subset (as for automations, `checkMaxExceeded`)
-    if !(s.toUpper == "WARNING") then throw s!"max_exceeded {s} is not supported (only the default, warning)"
+  -- the engine always logs a refused run at `warning`, HA's default: any other level, and
+  -- `silent`, is outside the supported subset, as for automations
+  checkMaxExceeded j
   let fields ← match field? j "fields" with
     | none => pure []
     | some f => decodeFields f

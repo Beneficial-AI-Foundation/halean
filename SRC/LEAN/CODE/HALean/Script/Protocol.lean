@@ -59,9 +59,7 @@ def processLine (sv : Service) (line : String) : Service × Json :=
   | .error err => (sv, Json.mkObj [("type", "error"), ("message", err)])
   | .ok i =>
     let (sv', cmds, rejected) := sv.step i
-    let rej := rejected.map fun (id, why) =>
-      Json.mkObj [("type", "unsupported"), ("id", id), ("reason", why)]
     (sv', Json.mkObj [("type", "batch"),
-      ("cmds", Json.arr (rej ++ cmds.map Cmd.toJson).toArray)])
+      ("cmds", Json.arr (rejected.map Rejected.toJson ++ cmds.map Cmd.toJson).toArray)])
 
 end HALean.Script

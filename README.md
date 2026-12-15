@@ -47,8 +47,8 @@ happens. Your own Home Assistant is not touched; the demo has its own
 containers, volume and port, as long as you unpack the archive in an empty
 directory (it creates `halean-demo/`, including `halean-demo/ha/configuration.yaml`, and
 overwrites a file of that name) and no Docker Compose project named `halean-demo`
-is already running on the machine (the demo's project, service and volume names
-are fixed, so it would reconfigure a service of that project with the same name). To stop it, run `docker compose down`. To start
+already exists on the machine, running or stopped (the demo's project, service and volume names
+are fixed, so it would reconfigure a service of that project with the same name, and mount its volume). To stop it, run `docker compose down`. To start
 over, add `-v`.
 
 ```
@@ -85,6 +85,7 @@ uv run SRC/tests/run_scenarios.py    # behaviour scenarios (engine only)
 uv run SRC/tests/run_script_scenarios.py  # script scenarios (halean-script only)
 uv run SRC/tests/differential/run.py # scenarios + template cases through a real Home Assistant vs Lean
 uv run SRC/tests/bridge_e2e.py       # bridge against a fake HA WebSocket server
+uv run SRC/tests/bridge_startup.py   # the bridge's startup report, refusals, time zone and closed connections
 uv run --with astral==2.2 SRC/tests/sun/compare.py  # sunrise/sunset vs astral, to the microsecond
 uv run SRC/tests/live/docker_e2e.py  # bridge + engine driving the pinned HA release in a throwaway Docker container
 ```
@@ -219,10 +220,25 @@ the entity-id regex (core.py).
 
 ```bash
 export HA_URL=ws://homeassistant.local:8123/api/websocket
-export HA_TOKEN=<long-lived access token>
+export HA_TOKEN=<long-lived access token of an admin user>
 uv run SRC/bridge/bridge.py /path/to/automations.yaml --dry-run   # log calls, change nothing
 # --status-entity input_text.x shows each run in HA (as in the demo)
 ```
+
+The token must belong to an admin user: HA lets only admins subscribe to all
+events (and to MQTT). If HA refuses a subscription, the bridge stops with an
+error instead of reporting a start.
+
+The bridge does not reconnect. When its connection to HA closes, which happens
+at every HA restart and so at every HA update, it exits with a non-zero code.
+Run it under a restart policy (systemd `Restart=always`, Docker
+`restart: always`; the demo uses `restart: unless-stopped`): it then starts
+again with HA's current states. Runs that were in progress are lost, as HA's
+own are when it restarts.
+
+Times are in HA's time zone: the bridge reads `time_zone` from HA's
+configuration, so the machine it runs on may be in another zone (a server or
+container on UTC, for example). Without uv on Windows, install `tzdata` too.
 
 Automations outside the supported subset are reported as `unsupported` and stay
 in HA. For each automation the engine runs, turn off HA's own copy so it
@@ -231,18 +247,47 @@ automation whose template fails only when it is rendered (for example one that
 reads `this.last_changed`, which HALean does not model) loads and runs, and the
 failure is logged as a render error at run time.
 
+The bridge leaves two kinds of automation in HA although the engine could load
+them, and reports them in the same list:
+
+* one that sets `initial_state` (`true` or `false`): at every start HA turns
+  its own copy on or off again, whatever you did before, and the engine has no
+  on/off state to follow it. Remove `initial_state` to run it in HALean.
+* one with a `webhook` trigger, also inside a `wait_for_trigger` (a script
+  with one stays in HA too): the bridge cannot feed webhooks (see Known gaps),
+  so running its other triggers here would act twice, or lose the webhook.
+
 Each automation is refused on its own. One whose values cannot be sent to the
-engine as JSON (a YAML date such as an unquoted `2026-10-04`, or `.nan`) is
-reported the same way by the bridge, and the others still run. At startup the
-bridge logs how many automations the engine runs and names the ones it does
-not; if the engine rejects the whole `init`, the bridge stops with an error
-instead of reporting a start.
+engine as JSON (a YAML date such as an unquoted `2026-10-04`, `.nan`, a
+mapping key that is not text such as `1:` or an unquoted `on:`, a YAML alias
+that contains itself) is reported the same way by the bridge, and the others
+still run, with the names and entity ids they have in HA: a refused automation
+keeps its place in the list. At startup the bridge logs how many automations
+(and scripts) the engine runs and names the ones it does not, each by its
+`id`, else by its alias in quotes with its position, else by its position; if
+the list does not fit in the status entity (255 characters), the entity shows
+the count and points to the log. If the engine rejects the whole `init`, the
+bridge stops with an error instead of reporting a start. A file of the wrong
+shape (an automations file that is not a list, a scripts file that is not a
+mapping) runs nothing of its own, with an error in the log; the other file
+still runs.
+
+The bridge reads the configuration files once, when it starts. An automation
+you edit or delete in HA keeps running in its old form in HALean until the
+bridge restarts.
+
+A service call that HA never answers leaves that run waiting, as HA's own
+blocking call does; other runs go on.
 
 When you upgrade, read that startup list again: a new version can refuse an
 automation an older one ran (for example `max_exceeded: silent`, a
 `numeric_state` condition without `above` or `below`, a time condition
 without `before`, `after` or `weekday`, or a bound that names an entity of the
-wrong domain). Turn HA's own copy of such an automation back on.
+wrong domain). Turn HA's own copy of such an automation back on. The same
+holds for scripts: a script a new version refuses (for example one with
+`max_exceeded: silent`, or one whose key in `scripts.yaml` is a number such as
+`5:` and not text) is named at startup; put it back in HA's `scripts.yaml` and
+reload HA's scripts.
 
 `--scripts /path/to/scripts.yaml` runs scripts in the same engine
 (`halean-script`): the engine's automations then call these scripts. Their
@@ -345,11 +390,11 @@ in `SRC/tests/scenarios/`:
   `choose`/`if`/`repeat`/`sequence`, the outer sequence carries on.
 * `continue_on_error` swallows only `HomeAssistantError`. Config errors
   (`CONFIGURATION_ERRORS`: invalid data, template errors, condition errors such
-  as a failing `wait_template` check) always stop the run, except a `TemplateError`,
+  as a failing `wait_template` check) stop the run, with two exceptions. The first is a `TemplateError`,
   `InvalidEntityFormatError` or `NoEntitySpecifiedError` raised inside a called service, which
   reaches HALean as a plain `home_assistant_error` and is swallowed (see the bridge note under
   Known gaps). Other exceptions are converted only by the failing step's own flag.
-  One more exception, as upstream: a `parallel` action raises the first error of
+  The second, as upstream: a `parallel` action raises the first error of
   its branches, so with `continue_on_error: true` and an ordinary service error
   in an earlier branch, a config error in a later branch does not stop the run.
 * Conditions return true, false, `None` (disabled) or an error. `and`/`or`
@@ -682,7 +727,8 @@ decision starts or queues a run the count stays within `max`; in `restart` mode 
 started only when none is running; the engine-wide statement is
 `EngineBound.runs_bounded`: from `init` with `max ≥ 1` (and every later
 `init` too) and no script entities, after any inputs, a queued/parallel automation has at most `max`
-live runs, and `max` is decoded as HA's `Coerce(int), Range(min=2)` does),
+live runs, and `max` is decoded by HALean's model of HA's `Coerce(int), Range(min=2)`; that the model
+matches HA is tested, not proved),
 `queued_waits`, `templateCond_static`. `SRC/LEAN/PROOF/HALeanProofs/Automation/ConditionSpec.lean`
 characterises the outcome of `and`/`or`/`not` (`evalAnd_true_iff`,
 `evalAnd_false_iff`, ...), the automation's condition check and
@@ -694,8 +740,9 @@ whole runs of `Engine.step` there is the run bound and a few facts about
 computes, see PROPERTIES.md): `validEntityId_iff`, `validDomain_iff`
 (each accepts exactly the strings its regex matches), `splitEntityId_some`
 (`str.partition(".")` with both sides non-empty).
-`SRC/LEAN/PROOF/HALeanProofs/Template/PyIntSpec.lean`: `parseIntChars_iff` (Python's `int(str)` on
-ASCII text is exactly its grammar; non-ASCII text is refused with an error).
+`SRC/LEAN/PROOF/HALeanProofs/Template/PyIntSpec.lean`: `parseIntChars_iff` (the parser for Python's `int(str)` on
+ASCII text accepts exactly the grammar written from CPython's; that this grammar is CPython's is tested,
+not proved; non-ASCII text is refused with an error).
 `SRC/LEAN/PROOF/HALeanProofs/Template/ParseTimeSpec.lean`: `parseTimeSeconds_iff` (`parse_time`, which
 `cv.time` uses, built on that `int()`).
 `SRC/LEAN/PROOF/HALeanProofs/Template/SyntaxSpec.lean`: `isTemplateString_iff` (`is_template_string`).
@@ -708,7 +755,8 @@ evaluated), `resultAsBoolean_none`, `cvBoolean_bool`, `iif_none`, `iif_truthy`.
 
 `SRC/LEAN/PROOF/HALeanProofs/Core/Proofs.lean` (state machine): `set_same_only_reports` (same state
 and attributes: only `last_reported` changes, only `state_reported` fires),
-`set_same_state_keeps_last_changed`, `set_frame` (a set touches no other
+`set_same_state_keeps_last_changed` (for an unforced write; a forced write, `force_update`, is always a
+change: `force_changes`), `set_frame` (a set touches no other
 entity), `set_keys` / `remove_keys` / `mem_domainEntityIds` (the ids of a
 domain are exactly those set and not removed since), `remove_then_get_none`,
 `reserve_then_unavailable`.
@@ -721,7 +769,7 @@ case-insensitive), `has_after_remove` and `call_after_remove_not_found` (after
 lowercase).
 
 `SRC/LEAN/PROOF/HALeanProofs/Core/ProbatioProofs.lean` (schemas): `checkIn_ok_iff` / `checkNotIn_ok_iff`
-(`In` accepts exactly the members of its container, under Python `==`, and
+(`In` accepts exactly the members of its container, under HALean's model of Python `==`, and
 returns the value unchanged; `NotIn` exactly the non-members),
 `checkRange_ok` / `checkRange_min` / `checkRange_max` / `checkRange_not_number`
 (`Range` with numeric bounds, the only ones the decoder accepts, accepts only
@@ -731,7 +779,8 @@ dict; probatio compares any bounds, so `Range(min="a")` accepts `"b"`), `ensureL
 
 `SRC/LEAN/PROOF/HALeanProofs/Core/EventBusProofs.lean` (event bus): `once_at_most_once` (over any
 sequence of operations, with any listener reactions, a `listen_once` listener
-is delivered at most once), `gone_silent` (a listener that is out of the table
+is delivered at most once, and once it has received its event it is out of the table for good:
+`once_leaves_table`), `gone_silent` (a listener that is out of the table
 never receives anything again), `reachable_wf` (every bus reachable from
 `Bus.new` is well formed), `unsub_gone_reachable` and `unsub_silent` (on any
 reachable bus, unsubscribing takes the listener out of the table, and it
@@ -745,7 +794,8 @@ everything is queued and no `listen_once` listener is used up),
 snapshot listeners that pass their filter, once each, in order, whatever their
 scripts do), `fireInternal_first` / `set_delivers_first` (when nothing is
 dispatching, a successful `async_set`'s `state_changed` reaches exactly those
-listeners before anything else is delivered).
+listeners before anything else is delivered; the events they fire wait in the bus's
+queue, and a coroutine listener's steps after it first suspends run later, in its task).
 `SRC/LEAN/PROOF/HALeanProofs/Script/Proofs.lean`: `callResponse_no_response`, `callResponse_dict`
 (a caller asking for a response gets a dict or an error), `entityState_on`,
 `stopped_nested_cancels`, `supportsMax_iff`.
@@ -758,14 +808,34 @@ listeners before anything else is delivered).
   exceptions are the template cases marked `expect_error_in_halean_only` in
   `SRC/tests/templates/`: HA renders each of them and HALean refuses it, for example
   `strptime('2026年', '%Y年')` and `strptime('2026 UTC', '%Y %Z')` in `datetime2.yaml`.
+  Template cases marked `unsupported: true` are not among them and are not compared with HA:
+  the test only checks that HALean refuses them at load, and HA may render them (for example
+  `{{ '\N{BULLET}' }}`, which HA renders as a bullet).
 * Automation and script configs: HALean validates the keys it reads, as HA's
   schemas do, but mostly ignores keys it does not read, where HA refuses
   them (the exceptions: unknown time period units and `continue_on_error` on
-  a `condition` action). A disabled node (`enabled: false`) is checked only for
-  the values that would otherwise be read wrongly: `continue_on_error`, a `stop`'s
-  `error`, and a time condition's `before`, `after` and `weekday`; HA's schemas
-  check a disabled node in full. Entity ids given as entity registry ids (uuids) are
+  a `condition` action). A disabled node (`enabled: false`) is checked for the
+  values that would otherwise be read wrongly or that HA's schema refuses whatever
+  the rest says: `continue_on_error` (also on a `condition` action), a `stop`'s
+  `error` (and `error: true` together with `response_variable`), a time condition's
+  `before`, `after` and `weekday` (under `conditions` and as an action), and a state
+  trigger's `to`/`not_to` and `from`/`not_from` exclusion. Its other values are not
+  read (a disabled `numeric_state` condition's thresholds, a disabled `delay`, the
+  nodes inside a disabled `if` or `sequence`), where HA's schemas check a disabled
+  node in full. An automation or script that uses a blueprint (`use_blueprint`) is
+  refused. A service action's `target` entity id given as text is checked at load and
+  sent in lower case, as text (HA's schema makes it a list). Entity ids given as entity registry ids (uuids) are
   refused: HALean has no entity registry.
+* Values HALean refuses at load where HA accepts them, so the automation stays in
+  HA: a threshold `above: true` or `below: true` (HA reads 1.0); `value_template:
+  true`; an entity id in a threshold or time bound that is not ASCII, or that is
+  padded with white space other than space, tab, CR and LF (a vertical tab, a
+  no-break space), which HA strips; a time trigger's `at: {entity_id: [...]}` given
+  as a list. A condition that fails with an error is logged at debug only, where HA
+  also logs a warning.
+* Floats are printed with a short digit string that reads back as the same float,
+  but not always the shortest one: `{{ 2 ** -24 }}` renders
+  `5.9604644775390625e-08`, where Python gives `5.960464477539063e-08`.
 * Service schemas: the codegen path probatio switches a schema to after 50
   validations (`CompilePolicy.AUTO`) is not translated; it is meant to behave
   like the interpreted engine, which is what HALean follows and what the
@@ -784,7 +854,8 @@ listeners before anything else is delivered).
   An unavailable group-platform entity has no such attribute, so HALean returns
   it as a plain entity where HA drops it.
 * Time zones: the engine knows the current UTC offset, not the zone
-  database. `as_local` and friends use that offset, so instants on the other
+  database. The bridge sends the offset of HA's configured time zone
+  (`time_zone`), not of the machine it runs on. `as_local` and friends use that offset, so instants on the other
   side of a DST change are off by the DST difference. Zone names
   (`strftime('%Z')`, `tzinfo`) are errors.
 * HA fires time and time-pattern triggers at a random 50-500 ms into the
@@ -846,7 +917,9 @@ listeners before anything else is delivered).
   that event if it was connected while HA started; HA itself fires the
   trigger for automations loaded before startup finished.
 * The bridge is unverified. It subscribes to events after `get_states`, so a
-  change in that window can be missed at startup.
+  change in that window can be missed at startup. It does not reconnect: it
+  exits when the connection to HA closes (see Running against a real Home
+  Assistant).
 * The bridge learns a failed call's exception from HA's WebSocket error code
   and translation key: `invalid_format` (`probatio.Invalid`), `not_found`
   (`ServiceNotFound`), a nested `ServiceNotFound` and a response-support
@@ -870,8 +943,8 @@ listeners before anything else is delivered).
   order among them is not defined.
 * Webhooks through the bridge: HA receives webhook requests itself, and its
   WebSocket API can only send one in (`webhook/handle`), not report them, so
-  the bridge cannot feed `webhook` triggers. It warns about automations that
-  have one; keep those in HA. A shell that receives the requests itself can
+  the bridge cannot feed `webhook` triggers. It leaves automations and scripts
+  that have one in HA and names them at startup. A shell that receives the requests itself can
   send the protocol's `webhook` input (`SRC/bridge/protocol.py` `webhook_input`
   turns a raw request into it the way aiohttp parses it; multipart bodies are
   not supported, and the query is split with `urllib.parse.parse_qsl`, which

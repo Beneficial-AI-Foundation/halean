@@ -128,11 +128,19 @@ open Lean
 In a time condition, a `before` or `after` value that is not text is refused when the automation's
 time bounds are read, as Home Assistant's schema refuses it; it is never treated as absent (an
 unquoted `after: 22:00:00`, which YAML reads as the number 79200, is an error, not "no bound").
+An absent `before` or `after` is no bound, and only an absent one; and a text bound that
+`parse_time` reads as a time of day is that time (the reader gives a fixed time exactly for such a
+text; `parse_time` is the model of `parseTimeSeconds_iff`).
 (That the condition decoder calls this reader is not proved: the decoder is a `partial` function.)
 -/
 def _root_.HALeanSpec.timeBound_refuses_nonstring : Prop :=
-  ∀ (j : Json) (k : String) (v : Json), field? j k = some v → v.getStr?.toOption = none →
-    ∃ e, timeBound? j k = .error e
+  (∀ (j : Json) (k : String) (v : Json), field? j k = some v → v.getStr?.toOption = none →
+    ∃ e, timeBound? j k = .error e)
+  -- an absent key is no bound, and only an absent key
+  ∧ (∀ (j : Json) (k : String), timeBound? j k = .ok none ↔ field? j k = none)
+  -- a text bound read as a time of day is that time
+  ∧ (∀ (j : Json) (k : String) (us : Nat), timeBound? j k = .ok (some (.fixed us)) ↔
+      ∃ s sec, str? j k = some s ∧ HALean.Template.ParseTimeSpec s sec ∧ us = sec * 1000000)
 
 end HALean.Automation
 
@@ -142,10 +150,12 @@ open Lean
 /--PRIMARY SPEC
 An action's `continue_on_error` (and a `stop` action's `error`) is read as Home Assistant's
 `cv.boolean` reads it: absent is off, true, a non-zero number or a yes word turns it on, false, zero
-or a no word leaves it off, and any other value is refused. (That the action decoder calls this
-reader is not proved: the decoder is a `partial` function. The configuration's JSON value is turned
-into a template value by `Value.ofJson`, also a `partial` function: that a JSON boolean, number or
-string arrives unchanged is tested, not proved.)
+or a no word leaves it off, and any other value is refused. The yes and no words are those that
+`cvBooleanText_iff` lists: text is read by `cvBooleanText`, the reader of that row. (That the action
+decoder calls this reader is not proved: the decoder is a `partial` function. The configuration's
+JSON value is turned into a template value by `Value.ofJson`, also a `partial` function: that a JSON
+boolean or string arrives unchanged, and a JSON number as the same number up to floating-point
+rounding (so `1e-400` arrives as 0, as Python reads it), is tested, not proved.)
 -/
 def _root_.HALeanSpec.continue_on_error_cv_boolean : Prop :=
   (∀ (j : Json) (k : String) (b : Bool), cvBoolField j k = .ok b ↔
@@ -166,13 +176,15 @@ open Lean
 
 /--PRIMARY SPEC
 An `and` condition is false exactly when one of its conditions is false (even if another one
-failed), and it never comes out as "disabled".
+failed), and it never comes out as "disabled". The condition checker evaluates every `and` condition
+this way, over that condition's own list of conditions.
 -/
 def _root_.HALeanSpec.condition_and_false_exact : Prop :=
   (∀ (env : CondEnv) (cs : List Condition) (errs : List String),
     evalAnd env cs errs = .ok (some false) ↔ ∃ c ∈ cs, evalCond env c = .ok (some false))
   ∧ (∀ (env : CondEnv) (cs : List Condition) (errs : List String),
     evalAnd env cs errs ≠ .ok none)
+  ∧ (∀ (env : CondEnv) (cs : List Condition), evalCond env (.and cs) = evalAnd env cs [])
 
 end HALean.Automation
 
@@ -182,8 +194,8 @@ open Lean
 /--PRIMARY SPEC
 An `or` condition (given the errors collected so far) is true exactly when one of its conditions
 is true; it is false exactly when no error was collected and none of its conditions is true or
-fails; it never comes out as "disabled". The condition checker evaluates an `or` condition by
-exactly this function.
+fails; it never comes out as "disabled". The condition checker evaluates every `or` condition this
+way, over that condition's own list of conditions.
 -/
 def _root_.HALeanSpec.condition_or_exact : Prop :=
   ((∀ (env : CondEnv) (cs : List Condition) (errs : List String),

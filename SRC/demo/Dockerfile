@@ -17,7 +17,7 @@ RUN lake build halean-automation
 
 # --- 2. runtime: engine binary + Python bridge -------------------------------
 FROM python:3.13-slim-bookworm
-RUN pip install --no-cache-dir "websockets>=13" pyyaml
+RUN pip install --no-cache-dir "websockets>=13" pyyaml tzdata
 COPY --from=build /src/.lake/build/bin/halean-automation /usr/local/bin/halean-automation
 COPY SRC/bridge/bridge.py SRC/bridge/protocol.py /app/bridge/
 COPY SRC/demo/setup.py SRC/demo/simulator.py SRC/demo/automations.yaml /app/demo/

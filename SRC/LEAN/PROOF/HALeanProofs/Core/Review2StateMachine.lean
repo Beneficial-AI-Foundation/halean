@@ -21,19 +21,19 @@ theorem any_of_lookup {sm : StateMachine} {eid : String} {o : State} (h : sm.loo
 theorem set_same_only_reports_full (sm : StateMachine) (eid st : String) (attrs : Option Json)
     (ctx : Option Context) (now : Int) (o : State)
     (hold : sm.lookup eid = some o) (hst : o.state = st) (hattr : attrsEq o.attributes attrs = true) :
-    ∃ (c : Context) (n : Nat), sm.asyncSetInternal eid st attrs false ctx now
+    ∃ (c : Context), sm.asyncSetInternal eid st attrs false ctx now
       = .ok ({ sm with states := sm.states.map (fun p => if p.1 == eid then (eid, { o with lastReported := now }) else p),
-                       freshCount := n },
+                       freshCount := if ctx.isSome then sm.freshCount else sm.freshCount + 1 },
              [.stateReported eid now o.lastReported { o with lastReported := now } c now]) := by
   have hany := any_of_lookup hold
   unfold asyncSetInternal
   cases ctx with
   | none =>
-    refine ⟨sm.freshContext.1, sm.freshContext.2.freshCount, ?_⟩
+    refine ⟨sm.freshContext.1, ?_⟩
     simp [hold, hst, hattr, freshContext, setItem, hany]
     rfl
   | some c =>
-    refine ⟨c, sm.freshCount, ?_⟩
+    refine ⟨c, ?_⟩
     simp [hold, hst, hattr, setItem, hany]
     rfl
 
@@ -280,10 +280,49 @@ theorem set_then_get : (HALeanSpec.set_then_get) := by
     exact hattr
 
 
+/-- The one event of a successful `async_set_internal`: `state_reported` only for an unforced
+write of the state the entity already has, otherwise `state_changed` with the old state and the
+state now stored. -/
+theorem asyncSetInternal_event_exact (sm sm' : StateMachine) (eid st : String) (attrs : Option Json)
+    (force : Bool) (ctx : Option Context) (ts : Int) (evs : List SMEvent)
+    (h : sm.asyncSetInternal eid st attrs force ctx ts = .ok (sm', evs)) :
+    ∃ ev, evs = [ev] ∧
+      ((ev.eventType = EVENT_STATE_REPORTED ∧ force = false ∧
+          ∃ o, sm.lookup eid = some o ∧ o.state = st) ∨
+       (∃ c s, ev = .stateChanged eid (sm.lookup eid) (some s) c ts ∧ sm'.lookup eid = some s)) := by
+  unfold asyncSetInternal at h
+  cases ctx <;> cases hold : sm.lookup eid <;>
+    simp only [hold, bind, Except.bind, pure, Except.pure] at h
+  all_goals
+    split at h
+  all_goals first
+    | (cases h; done)
+    | (rename_i s hnew; cases h; exact ⟨_, rfl, Or.inr ⟨_, s, rfl, lookup_setItem _ _ _⟩⟩)
+    | (rename_i hrep; cases h
+       simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hrep
+       exact ⟨_, rfl, Or.inl ⟨rfl, hrep.1.2, _, rfl, hrep.1.1⟩⟩)
+    | (split at h
+       · cases h
+       · rename_i s hnew; cases h; exact ⟨_, rfl, Or.inr ⟨_, s, rfl, lookup_setItem _ _ _⟩⟩)
+
+theorem set_fires_its_event : (HALeanSpec.set_fires_its_event) := by
+  intro sm sm' eid v attrs force ctx ts evs h
+  obtain ⟨hasc, st, hp, hl, hi⟩ := (asyncSet_bridge sm eid v attrs force ctx ts (sm', evs)).mp h
+  obtain ⟨ev, he, ht, hc1, hc2, _⟩ := asyncSetInternal_events _ _ _ _ _ _ _ _ _ hi
+  obtain ⟨ev', he', hcase⟩ := asyncSetInternal_event_exact _ _ _ _ _ _ _ _ _ hi
+  have hev : ev' = ev := by
+    rw [he] at he'; injection he' with h1; exact h1.symm
+  subst hev
+  refine ⟨ev', he, ht, hc1, hc2, ?_⟩
+  rcases hcase with ⟨h1, h2, o, ho, hst⟩ | hch
+  · exact Or.inl ⟨h1, h2, o, st, hp, ho, hst⟩
+  · exact Or.inr hch
+
 theorem force_changes : (HALeanSpec.force_changes) := by
   intro sm sm' eid v attrs ctx ts evs h
   obtain ⟨hasc, st, hp, hl, hi⟩ := (asyncSet_bridge sm eid v attrs true ctx ts (sm', evs)).mp h
-  refine ⟨asyncSetInternal_force_changed _ _ _ _ _ _ _ _ hi, ?_⟩
+  obtain ⟨ev, he, _⟩ := asyncSetInternal_events _ _ _ _ _ _ _ _ _ hi
+  refine ⟨⟨ev, he, asyncSetInternal_force_changed _ _ _ _ _ _ _ _ hi ev (by rw [he]; exact List.mem_cons_self ..)⟩, ?_⟩
   obtain ⟨base, hb, s, hs, hcase⟩ := set_cases2 sm sm' _ st _ true ctx ts evs hl hi
   have hl1 : sm'.lookup (lowerAscii eid) = some s := by
     have := lookup_setItem base (lowerAscii eid) s

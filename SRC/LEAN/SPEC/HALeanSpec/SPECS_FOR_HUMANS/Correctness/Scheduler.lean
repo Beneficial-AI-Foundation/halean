@@ -39,7 +39,7 @@ behind it stays in front of everything it adds: either the loop goes on with the
 again behind that work, or the main task finishes and the work behind it is still queued.
 -/
 def _root_.HALeanSpec.resume_main_fifo : Prop :=
-  ∀ (n now : Nat) (h : Hass) (acc : Out) (rest : List Handle),
+  (∀ (n now : Nat) (h : Hass) (acc : Out) (rest : List Handle),
     h.ready = .step 0 :: rest →
     -- the main task suspends again: the loop goes on with it parked behind the waiting work
     (∃ w k added, (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).2.2 = .susp w k ∧
@@ -51,15 +51,18 @@ def _root_.HALeanSpec.resume_main_fifo : Prop :=
     -- or it finishes: the loop returns its state at once, the waiting work still queued
     ((∀ w k, (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).2.2 ≠ .susp w k) ∧
       (∀ m, (runLoop (m + 1) now h acc).1 = (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1) ∧
-      rest <+: (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1.ready)
+      rest <+: (resume FUEL now { h with ready := rest, mainCont := [] } h.mainCont (.ok .none)).1.ready))
+  -- "parked": `parkMain` keeps the main task's frames and queues its step, or adds it to the
+  -- waiters of the future it awaits
+  ∧ ParkMainParks parkMain
 
 end HALean.Core.Hass
 
 namespace HALean.Core.Hass
 open HALean.Core HALean.Core.EventBus
 
--- Review 2: `blockTillDone_all_done` (every listed task finished and was removed) is skipped: its
--- proof is open.
+-- Review 2: `blockTillDone_all_done` (every listed task finished and was removed) is not stated:
+-- as proposed it is false when two task records share an id.
 /--PRIMARY SPEC
 When waiting for all work to finish (`async_block_till_done`) returns successfully, no task is
 left in Home Assistant's set of pending tasks (`hass._tasks`). The model has no cancelled tasks,

@@ -35,11 +35,17 @@ end HALean.Template
 
 namespace HALean.Template
 
+/-- `int(cs) == n` as `parse_time` needs it: `PyIntSpec`, for a text of at most 4,300 digits
+(CPython's `int()` raises `ValueError` on more; underscores, the sign and white space are not
+counted). -/
+def PyIntLimitedSpec (cs : List Char) (n : Int) : Prop :=
+  PyIntSpec cs n ∧ (cs.filter Char.isDigit).length ≤ 4300
+
 /-- `parse_time(s)` is the time `t` seconds after midnight. -/
 def ParseTimeSpec (s : String) (t : Nat) : Prop :=
   ∃ p0 p1 rest h m sec, s.toList.splitOn ':' = p0 :: p1 :: rest ∧
-    PyIntSpec p0 h ∧ PyIntSpec p1 m ∧
-    ((rest = [] ∧ sec = 0) ∨ ∃ p2 r, rest = p2 :: r ∧ PyIntSpec p2 sec) ∧
+    PyIntLimitedSpec p0 h ∧ PyIntLimitedSpec p1 m ∧
+    ((rest = [] ∧ sec = 0) ∨ ∃ p2 r, rest = p2 :: r ∧ PyIntLimitedSpec p2 sec) ∧
     0 ≤ h ∧ h < 24 ∧ 0 ≤ m ∧ m < 60 ∧ 0 ≤ sec ∧ sec < 60 ∧
     (t : Int) = h * 3600 + m * 60 + sec
 

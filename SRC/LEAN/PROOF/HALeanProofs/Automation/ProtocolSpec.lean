@@ -247,7 +247,7 @@ theorem decodeInput_unknown (j : Json) (ty : String) (now : Instant)
   split <;> first | (exfalso; simp_all; done) | rfl
 
 /-- Only `init` can report rejected automations. -/
-theorem decodeInput_rejected (j : Json) (i : Input) (bad : List (String × String))
+theorem decodeInput_rejected (j : Json) (i : Input) (bad : List Rejected)
     (h : decodeInput j = .ok (i, bad)) (hty : str? j "type" ≠ some "init") : bad = [] := by
   unfold decodeInput at h
   simp only [bind, Except.bind, pure, Except.pure] at h
@@ -272,7 +272,7 @@ theorem processLine_error (e : Engine) (line err : String)
   simp [processLine, h]
 
 /-- A decoded line is one engine step; the reply is a `batch`. -/
-theorem processLine_ok (e : Engine) (line : String) (i : Input) (rejected : List (String × String))
+theorem processLine_ok (e : Engine) (line : String) (i : Input) (rejected : List Rejected)
     (h : Json.parse line >>= decodeInput = .ok (i, rejected)) :
     (processLine e line).1 = (e.step i).1 ∧
       str? (processLine e line).2 "type" = some "batch" := by
@@ -282,13 +282,23 @@ theorem processLine_ok (e : Engine) (line : String) (i : Input) (rejected : List
 /-- The reply lists the rejected automations first, then the commands of
 the step, in order. -/
 theorem processLine_cmds (e : Engine) (line : String) (i : Input)
-    (rejected : List (String × String))
+    (rejected : List Rejected)
     (h : Json.parse line >>= decodeInput = .ok (i, rejected)) :
     field? (processLine e line).2 "cmds" = some (Json.arr
-      ((rejected.map fun (id, why) =>
-          Json.mkObj [("type", "unsupported"), ("id", Json.str id), ("reason", Json.str why)]) ++
-        (e.step i).2.map Cmd.toJson).toArray) := by
+      (rejected.map Rejected.toJson ++ (e.step i).2.map Cmd.toJson).toArray) := by
   first | (simp only [processLine, h]; done) | (simp only [processLine, h]; rfl)
+
+/-- The `unsupported` reply for a refused automation: its kind, its 0-based position in the
+`automations` list, its `id` and the reason. -/
+theorem Rejected.toJson_automation (id why : String) (i : Nat) :
+    Rejected.toJson { id := id, reason := why, index := some i } =
+      Json.mkObj [("type", "unsupported"), ("kind", "automation"), ("index", (i : Json)),
+        ("id", id), ("reason", why)] := rfl
+
+/-- The `unsupported` reply for a refused script: its kind, its key as `id` and the reason. -/
+theorem Rejected.toJson_script (id why : String) :
+    Rejected.toJson { id := id, reason := why } =
+      Json.mkObj [("type", "unsupported"), ("kind", "script"), ("id", id), ("reason", why)] := rfl
 
 /-- Every line gets exactly one reply, an `error` or a `batch`. -/
 theorem processLine_reply_type (e : Engine) (line : String) :

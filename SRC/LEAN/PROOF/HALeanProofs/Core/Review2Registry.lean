@@ -60,15 +60,34 @@ theorem assocGet?_assocErase_self {α} (xs : List (String × α)) (k : String) :
   assocGet?_none_of_not_any (any_assocErase xs k)
 
 
+/-- The three `return_response` rules, stated on the call and the service, are exactly what
+`responseCheck` lets through. -/
+theorem responseCheck_none (a : CallArgs) (sr : SupportsResponse)
+    (hb : a.returnResponse = true → a.blocking = true)
+    (hn : a.returnResponse = true → sr ≠ .none)
+    (ho : sr = .only → a.returnResponse = true) : responseCheck a sr = none := by
+  unfold responseCheck
+  cases hr : a.returnResponse
+  · cases sr <;> simp_all
+  · have h1 := hb hr
+    have h2 := hn hr
+    cases sr <;> simp_all
+
 theorem call_valid_reaches_handler : (HALeanSpec.call_valid_reaches_handler) := by
-  intro r hwf a now svc hl hrc hsch
-  have hf := find_some r hwf a svc hl
-  have hp : r.prepareCall a (a.context.getD Registry.freshContext) =
-      .ok { domain := a.domain.toLower, service := a.service.toLower, svc := svc,
-            serviceData := mergeTarget (a.data.getD []) a.target,
-            call := HALeanSpec.callOf a } := by
-    simp [Registry.prepareCall, hf, hrc, hsch, HALeanSpec.callOf]
-  simp [Registry.asyncCall, hp, PreparedCall.event]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro r hwf a now svc hl hb hn ho hsch
+    have hrc := responseCheck_none a svc.supportsResponse hb hn ho
+    have hf := find_some r hwf a svc hl
+    have hp : r.prepareCall a (a.context.getD Registry.freshContext) =
+        .ok { domain := a.domain.toLower, service := a.service.toLower, svc := svc,
+              serviceData := mergeTarget (a.data.getD []) a.target,
+              call := HALeanSpec.callOf a } := by
+      simp [Registry.prepareCall, hf, hrc, hsch, HALeanSpec.callOf]
+    simp [Registry.asyncCall, hp, PreparedCall.event]
+  · intro a c res hb; simp [finishCall, hb]
+  · intro a c e hb; simp [finishCall, hb]
+  · intro a c v hb hr; simp [finishCall, hb, hr]
+  · intro a c kvs hb hr; simp [finishCall, hb, hr]
 
 theorem lookup_register_self (r : Registry) (d s : String) (svc : Service) (now : Millis) :
     (r.register d s svc now).1.lookup d.toLower s.toLower = some svc := by

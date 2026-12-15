@@ -1,0 +1,28 @@
+# An automation made from a blueprint (`use_blueprint`) has its triggers and actions in the
+# blueprint file, which the engine does not read: it is refused as `unsupported` and stays in
+# Home Assistant, instead of loading with no triggers and no actions. The automation after it
+# keeps its position.
+differential: false
+differential_reason: "HA runs the blueprint automation; HALean refuses it, so it stays in HA"
+automations:
+  - id: bp
+    use_blueprint: {path: x.yaml, input: {}}
+  - alias: From a blueprint
+    use_blueprint: {path: motion_light.yaml, input: {motion_entity: binary_sensor.m, light_target: {entity_id: light.k}}}
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: never}]
+  - id: plain
+    triggers: [{trigger: event, event_type: go}]
+    actions:
+      - event: plain
+        event_data: {name: "{{ this.attributes.friendly_name }}"}
+states: []
+expect_init:
+  - {type: unsupported, kind: automation, index: 0, id: bp}
+  - {type: unsupported, kind: automation, index: 1, id: "?"}
+steps:
+  - at: 1
+    send: {type: event, event_type: go}
+    expect:
+      - {type: automation_triggered, id: plain}
+      - {type: fire_event, event_type: plain, data: {name: automation 2}}
