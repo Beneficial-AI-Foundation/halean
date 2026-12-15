@@ -475,7 +475,7 @@ async def main() -> None:
     try:
         automations = yaml.safe_load(args.automations.read_text(encoding="utf-8")) or []
         scripts = (yaml.safe_load(args.scripts.read_text(encoding="utf-8")) or {}) if args.scripts else None
-    except (OSError, yaml.YAMLError) as e:
+    except (OSError, UnicodeError, yaml.YAMLError) as e:  # UnicodeError: a file that is not UTF-8
         raise SystemExit(f"cannot read the configuration: {e}") from None
     # a file of the wrong shape runs nothing of its own; the other file still runs
     if isinstance(automations, dict):
