@@ -1166,6 +1166,40 @@ def cvBoolField (j : Json) (k : String) : D Bool :=
     | some b => pure b
     | none => throw s!"invalid boolean value {v.compress} at '{k}'"
 
+/-- `_TARGET_SERVICE_FIELDS_TEMPLATED` on a `target` written as a mapping, checked when the
+automation is loaded. `entity_id` is `Any(comp_entity_ids_or_uuids, dynamic_template,
+All(list, template_complex))`: a text must be `all` / `none` (any case), a comma-separated list of
+entity ids or entity registry ids (32 lower-case hex digits), or a template; a list is accepted
+(each text in it is a template or a plain text); anything else is refused. The other ids are
+`Any("none", dynamic_template, All(ensure_list, [Any(dynamic_template, str)]))`: a text, nothing,
+or a list of texts. No other key is allowed. -/
+def checkTarget (t : Json) : D Unit := do
+  let .obj kvs := t | pure ()
+  for (k, v) in kvs.toList do
+    if k == "entity_id" then
+      match v with
+      | .arr _ => pure ()
+      | .str s =>
+        let isUuid (x : String) : Bool :=
+          x.length == 32 && x.toList.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')
+        let idOk (x : String) : Bool :=
+          let x := x.trim
+          isUuid x || (x.toList.all (fun c => c.toNat < 128) && Template.validEntityId x.toLower)
+        if !(s.toLower == "all" || s.toLower == "none" || (s.splitOn ",").all idOk
+            || Template.isTemplateString s) then
+          throw s!"Entity {s} is neither a valid entity ID nor a valid UUID"
+      | v => throw s!"invalid target entity_id {v.compress}"
+    else if k == "device_id" || k == "area_id" || k == "floor_id" || k == "label_id" then
+      match v with
+      | .str _ | .null => pure ()
+      | .arr xs =>
+        for x in xs.toList do
+          match x with
+          | .str _ => pure ()
+          | x => throw s!"expected str for target {k}, got {x.compress}"
+      | v => throw s!"expected str for target {k}, got {v.compress}"
+    else throw s!"extra keys not allowed in target: '{k}'"
+
 partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Option Action) := do
   let enabled ← isEnabled j
   -- read before `enabled` is looked at: HA's schema checks a disabled action's
@@ -1214,7 +1248,7 @@ partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Opt
     -- `target`: a mapping (templates inside) or one `dynamic_template`
     let target ← match field? j "target" with
       | none => pure (Complex.obj [])
-      | some t@(.obj _) => decodeComplex t nm
+      | some t@(.obj _) => do checkTarget t; decodeComplex t nm
       | some (.str t) =>
         if Template.isTemplateString t then Complex.tmpl <$> compileTemplate t nm
         else throw s!"target: template value does not contain a dynamic template"

@@ -120,6 +120,30 @@ def normalizeTarget (j : Json) : Except String Json := do
         if !Template.validEntityId e then throw s!"Template rendered invalid entity IDs: {e}"
       pure (j.setObjVal! "entity_id" (.arr (ids.map Json.str).toArray))
 
+/-- The target of a call as `async_prepare_call_from_config` leaves it. HA runs
+`cv.comp_entity_ids_or_uuids` on the rendered `entity_id` whether or not the target had a
+template. With a template the ids are rewritten (`normalizeTarget`). Without one the target is
+sent as written, but a call whose `entity_id` holds something that is neither an entity id nor
+an entity registry id (32 lower-case hex digits, which only HA's registry can resolve) fails as
+in HA. A static text was already checked when the automation was loaded (`checkTarget`); a
+static list is checked only here, as in HA. -/
+def callTarget (templated : Bool) (j : Json) : Except String Json :=
+  if templated then normalizeTarget j
+  else
+    let isUuid (x : String) : Bool :=
+      x.length == 32 && x.toList.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')
+    let ok (x : String) : Bool := isUuid x || Template.validEntityId x.toLower
+    let good : Bool := match field? j "entity_id" with
+      | none => true
+      | some (.str s) =>
+        s.toLower == "all" || s.toLower == "none" || (s.splitOn ",").all fun x => ok x.trim
+      | some (.arr xs) => xs.toList.all fun x => match x with
+        | .str s => ok s
+        | _ => false
+      | some _ => false
+    if good then pure j
+    else throw s!"Template rendered invalid entity IDs: {((field? j "entity_id").getD .null).compress}"
+
 /-- `conditions.state` for a single entity. -/
 def stateOne (env : CondEnv) (eid : String) (req : List Json) (forP : Option ForPeriod)
     (attr : Option String) : Except String Bool := do

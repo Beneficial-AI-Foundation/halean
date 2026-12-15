@@ -276,7 +276,7 @@ def step (ctx : ExecCtx) (r : Run) : StepOut × List Cmd × ExecCtx :=
             fun m => s!"Error rendering service target template: {m}")
           let .obj _ := tj
             | throw (.other, s!"ValueError: the target rendered to {tj.compress}, not a mapping")
-          let tj ← if tgt.hasTemplate then haErr (normalizeTarget tj) else pure tj
+          let tj ← haErr (callTarget tgt.hasTemplate tj)
           -- the data: `data`, then `data_template`
           let dj ← datas.foldlM (init := Json.mkObj []) fun acc c => do
             let v ← haErr ((renderComplex env c).mapError fun m => s!"Error rendering data template: {m}")
