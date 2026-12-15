@@ -59,8 +59,9 @@ try {
     Invoke-Checked 'Lean unpack' { & $Tar -xf (Join-Path $Deps $LeanZip) -C $Lean --strip-components=1 }
     Invoke-Checked 'Python unpack' { & $Tar -xf (Join-Path $Deps $PythonZip) -C $Python }
     Invoke-Checked 'PyYAML unpack' { & $Tar -xf (Join-Path $Deps $PyYaml) -C $Work }
-    $Yaml = Join-Path $Work ($PyYaml -replace '\.tar\.gz$', '\lib')
-    # The embeddable Python takes its module path from this file only.
+    # The embeddable Python takes its module path from this file only. PyYAML's path is relative
+    # to the file's folder, so that it stays ASCII whatever the temporary folder is called.
+    $Yaml = '..\' + ($PyYaml -replace '\.tar\.gz$', '\lib')
     Set-Content -Encoding ascii (Join-Path $Python 'python312._pth') @('python312.zip', '.', $Yaml)
     $Py = Join-Path $Python 'python.exe'
 
