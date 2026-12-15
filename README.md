@@ -106,8 +106,8 @@ by name, as above.
   Stability and Correctness; each category folder in `SRC/LEAN/SPEC/HALeanSpec/SPECS_FOR_HUMANS/` has
   a README with what is proved and what is not yet. `SRC/LEAN/SPEC/DEPENDENCIES.md` is the spec
   dependency graph (`SRC/TOOLS/SpecGraph.lean`), which decides PRIMARY and SECONDARY.
-* `veriapps-build.toml` and `SRC/packaging/` let VeriLib build, check and sign the Linux release
-  offline (`AGENTS.md` has the conventions).
+* `veriapps-build.toml` and `SRC/packaging/` let VeriLib build, check and sign the Linux, macOS
+  (Apple silicon) and Windows (x64) releases offline (`AGENTS.md` has the conventions).
 
 ## Live test against Home Assistant in Docker
 

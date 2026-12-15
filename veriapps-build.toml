@@ -6,8 +6,8 @@
 # Python bridge that connects it to a running Home Assistant. Building needs no Home Assistant;
 # running it does (a Home Assistant instance and a long-lived access token).
 #
-# Linux and macOS (Apple silicon). Windows builds in GitHub Actions (.github/workflows/binaries.yml),
-# but VeriLib has no pinned Lean v4.36.0 for its Windows builder.
+# [app] and [build] are the Linux build; [platform.macos-arm64] and [platform.windows-x86_64] below
+# build the same files (engine, bridge, licences) natively on VeriLib's macOS and Windows machines.
 
 [app]
 slug = "halean"
@@ -43,14 +43,44 @@ file = "zlib-1.4.tar.gz"
 sha256 = "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
 platforms = ["linux-x86_64"]
 
+# The scenario suites read their YAML cases with PyYAML. Debian has a package; on macOS and
+# Windows its pure-Python sources are used. Build-time only: nothing of it is shipped.
+[[source]]
+name = "pyyaml"
+version = "6.0.5"
+file = "pyyaml-6.0.5.tar.gz"
+sha256 = "0a4ff1cc504d5eb9d6b29df2b701379809d9a98a6d30c09a0ae135feb9b3b5f4"
+platforms = ["macos-arm64", "windows-x86_64"]
+
 [platform.macos-arm64]
 platform = "darwin/arm64"
 os = "macOS 15 on Apple silicon"
 minimum_macos = "14.0"
 lean_toolchain = "leanprover/lean4:v4.36.0"   # must equal SRC/LEAN/lean-toolchain
 tools = ["/usr/bin/clang", "/usr/bin/python3", "/usr/bin/codesign", "/usr/bin/strip", "/usr/bin/otool"]
-sources = []
+sources = ["pyyaml"]
 output = "HALean-macos-arm64.zip"
 reproducible = true
 signing = "ad hoc (codesign --sign -); VeriLib signs the release"
 steps = ["bash SRC/packaging/macos/release.sh /deps /out"]
+
+[platform.windows-x86_64]
+platform = "windows/amd64"
+lean_toolchain = "leanprover/lean4:v4.36.0"   # the Windows release archive below
+requires = ["powershell 5.1", "tar.exe"]
+output = "HALean-windows-x86_64.zip"
+reproducible = true
+steps = ['powershell -NoProfile -ExecutionPolicy Bypass -File SRC\packaging\windows\release.ps1 -Deps "{deps}" -Out "{out}"']
+
+[[platform.windows-x86_64.source]]
+name = "lean"
+version = "4.36.0"
+file = "lean-4.36.0-windows.zip"
+sha256 = "5af5f955df6cfe37082d71c56c7d47fe620faa9f59e14b917b43976c08dc676b"
+
+# Runs the checks and packs the archive; not shipped.
+[[platform.windows-x86_64.source]]
+name = "python"
+version = "3.12.10"
+file = "python-3.12.10-embed-amd64.zip"
+sha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
