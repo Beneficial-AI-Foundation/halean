@@ -229,12 +229,42 @@ The token must belong to an admin user: HA lets only admins subscribe to all
 events (and to MQTT). If HA refuses a subscription, the bridge stops with an
 error instead of reporting a start.
 
-The bridge does not reconnect. When its connection to HA closes, which happens
-at every HA restart and so at every HA update, it exits with a non-zero code.
-Run it under a restart policy (systemd `Restart=always`, Docker
-`restart: always`; the demo uses `restart: unless-stopped`): it then starts
-again with HA's current states. Runs that were in progress are lost, as HA's
-own are when it restarts.
+The bridge keeps itself connected. When it cannot reach HA, or its connection
+to HA closes, which happens at every HA restart and so at every HA update, it
+tries again after 1 s, then 2 s, 4 s and so on up to every 30 s, for as long
+as it takes. Once connected it starts over with a new engine and HA's current
+states. Runs that were in progress are lost, as HA's own are when it restarts.
+It needs no supervisor for this, on any platform.
+
+If HA is still starting when the bridge connects, the bridge waits for HA to
+finish (`homeassistant_started`) before it reads the states, as HA's own
+automations do: nothing fires on entities that come up during the start-up,
+and a `homeassistant` start trigger fires when the start-up ends.
+
+The bridge still exits, with a non-zero code, on an error that trying again
+cannot fix: a refused token or subscription, a configuration file it cannot
+read, an engine that rejects the configuration. To start it at boot and bring
+it back after such an exit or a crash, run it under a supervisor that keeps
+retrying. systemd's defaults do not (5 starts in 10 s, then it gives up), so
+set these:
+
+```ini
+[Unit]
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment=HA_URL=ws://homeassistant.local:8123/api/websocket
+EnvironmentFile=/etc/halean.env   # HA_TOKEN=..., readable by root only
+ExecStart=/usr/bin/uv run /opt/HALean/bridge/bridge.py /config/automations.yaml
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+
+With Docker use `restart: always` (the demo uses `restart: unless-stopped`).
 
 Times are in HA's time zone: the bridge reads `time_zone` from HA's
 configuration, so the machine it runs on may be in another zone (a server or
@@ -912,14 +942,15 @@ queue, and a coroutine listener's steps after it first suspends run later, in it
   change, as `async_call_later(hass, 0, ...)` does on a real event loop. The
   differential harness cannot check this (its frozen monotonic clock delays
   0 s timers to the next time change), so `templated_for_zero` is engine-only.
-* A `homeassistant` start trigger fires on the first `homeassistant_started`
-  event the engine gets. The bridge connects to a running HA, so it only sees
-  that event if it was connected while HA started; HA itself fires the
-  trigger for automations loaded before startup finished.
-* The bridge is unverified. It subscribes to events after `get_states`, so a
-  change in that window can be missed at startup. It does not reconnect: it
-  exits when the connection to HA closes (see Running against a real Home
-  Assistant).
+* A `homeassistant` start trigger fires when HA finishes starting, if the
+  bridge was connected by then (it connects again by itself after an HA
+  restart, and waits for `homeassistant_started`). A bridge that connects to
+  an HA that is already running does not fire it; HA itself fires the trigger
+  for automations loaded before startup finished.
+* The bridge is unverified. Between HA closing the connection and the bridge
+  starting over (up to 30 s after HA answers again, plus HA's start-up)
+  nothing runs, and the changes of that time are not replayed (see Running
+  against a real Home Assistant).
 * The bridge learns a failed call's exception from HA's WebSocket error code
   and translation key: `invalid_format` (`probatio.Invalid`), `not_found`
   (`ServiceNotFound`), a nested `ServiceNotFound` and a response-support
