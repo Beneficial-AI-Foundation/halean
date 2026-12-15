@@ -59,7 +59,7 @@ def decodePairs (j : Json) (k : String) : Except String (List (String × String)
   (ensureList ((field? j k).getD (.arr #[]))).mapM (decodePair k)
 
 /-- Decode an input. `init` also returns the automations that were rejected. -/
-def decodeInput (j : Json) : Except String (Input × List (String × String)) := do
+def decodeInput (j : Json) : Except String (Input × List Rejected) := do
   let some ty := str? j "type" | throw "message without type"
   let now ← decodeInstant j
   match ty with
@@ -72,7 +72,7 @@ def decodeInput (j : Json) : Except String (Input × List (String × String)) :=
     for (a, i) in raw.zipIdx do
       match decodeAutomation a i (eids.getD i none) with
       | .ok x => ok := ok ++ [x]
-      | .error why => bad := bad ++ [((str? a "id").getD "?", why)]
+      | .error why => bad := bad ++ [{ id := (str? a "id").getD "?", reason := why, index := some i }]
     -- `hass.config` latitude / longitude / elevation, for the sun trigger
     let loc : Option Sun.Observer := match field? j "location" with
       | some l => do
@@ -130,9 +130,7 @@ def processLine (e : Engine) (line : String) : Engine × Json :=
   | .error err => (e, Json.mkObj [("type", "error"), ("message", err)])
   | .ok (i, rejected) =>
     let (e', cmds) := e.step i
-    let rej := rejected.map fun (id, why) =>
-      Json.mkObj [("type", "unsupported"), ("id", id), ("reason", why)]
     (e', Json.mkObj [("type", "batch"),
-      ("cmds", Json.arr (rej ++ cmds.map Cmd.toJson).toArray)])
+      ("cmds", Json.arr (rejected.map Rejected.toJson ++ cmds.map Cmd.toJson).toArray)])
 
 end HALean.Automation

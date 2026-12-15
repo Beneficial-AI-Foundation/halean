@@ -236,8 +236,148 @@ theorem range_int_float_max (b : Int) (x : Float) (mi ma : Bool) (w : Value)
     · rintro ⟨_, h2⟩
       exact absurd (hr.mpr h2) h
 
+/-! ### Third review: the remaining bound shapes, and what `int()` never accepts -/
+
+theorem range_float_max (b x : Float) (mi ma : Bool) (w : Value) :
+    checkRange none (some (.float b)) mi ma (.float x) = .ok w ↔
+      (w = .float x ∧ (if ma then (x < b ∨ (b == x) = true) else x < b)) := by
+  unfold checkRange
+  cases ma <;>
+    by_cases h1 : x < b <;> by_cases h2 : (b == x) = true <;>
+    simp [rangeOk, Value.num?, maxOk, numGe, numLt, numEq, h1, h2, pure, Except.pure, throw,
+      throwThe, MonadExceptOf.throw, eq_comm]
+
+theorem intCompare_lt (a b : Int) : compare a b = .lt ↔ a < b := by
+  simp only [compare, compareOfLessAndEq]
+  split
+  · simp; omega
+  · split <;> simp <;> omega
+
+/-- `checkRange` on a number, given what `rangeOk` says. -/
+theorem checkRange_of_rangeOk (mn mx : Option Value) (mi ma : Bool) (v w : Value) (x : Num) (P : Prop)
+    (hn : (mn.isNone && mx.isNone) = false) (hv : v.num? = some x)
+    (hr : rangeOk mn mx mi ma x = true ↔ P) :
+    checkRange mn mx mi ma v = .ok w ↔ (w = v ∧ P) := by
+  unfold checkRange
+  simp only [hn, Bool.false_eq_true, ite_false, hv]
+  by_cases h : rangeOk mn mx mi ma x = true
+  · simp only [h, ite_true, pure, Except.pure, Except.ok.injEq]
+    constructor
+    · rintro rfl; exact ⟨rfl, hr.mp h⟩
+    · rintro ⟨rfl, _⟩; rfl
+  · simp only [h]
+    constructor
+    · intro h'; cases h'
+    · rintro ⟨_, h2⟩
+      exact absurd (hr.mpr h2) h
+
+theorem cmpIntFloat_finite (i : Int) (x : Float) (hx : Float.isFinite' x = true) :
+    x.isNaN = false ∧ cmpIntFloat i x = compare (i * (floatFrac x).2.2)
+      (if (floatFrac x).1 then -((floatFrac x).2.1 : Int) else (floatFrac x).2.1) := by
+  have hnan : x.isNaN = false := by
+    unfold Float.isFinite' at hx; revert hx; cases x.isNaN <;> simp
+  have hinf : x.isInf = false := by
+    unfold Float.isFinite' at hx; revert hx; cases x.isInf <;> simp
+  exact ⟨hnan, by simp [cmpIntFloat, hnan, hinf]⟩
+
+theorem range_int_float_min (a : Int) (x : Float) (mi ma : Bool) (w : Value)
+    (hx : Float.isFinite' x = true) :
+    checkRange (some (.int a)) none mi ma (.float x) = .ok w ↔
+      (w = .float x ∧
+        let fl : Int := if (floatFrac x).1 then -((floatFrac x).2.1 : Int) else (floatFrac x).2.1
+        if mi then a * (floatFrac x).2.2 ≤ fl else a * (floatFrac x).2.2 < fl) := by
+  obtain ⟨hnan, hc⟩ := cmpIntFloat_finite a x hx
+  refine checkRange_of_rangeOk _ _ _ _ _ _ (.f x) _ rfl rfl ?_
+  dsimp only
+  generalize (if (floatFrac x).1 then -((floatFrac x).2.1 : Int) else ((floatFrac x).2.1 : Int)) = fl at hc ⊢
+  generalize (a * ((floatFrac x).2.2 : Int)) = ad at hc ⊢
+  cases mi <;>
+    simp [rangeOk, Value.num?, minOk, numGe, numLt, numEq, hnan, hc, intCompare_lt, intCompare_eq] <;>
+    omega
+
+theorem range_float_int_min (a : Float) (x : Int) (mi ma : Bool) (w : Value)
+    (ha : Float.isFinite' a = true) :
+    checkRange (some (.float a)) none mi ma (.int x) = .ok w ↔
+      (w = .int x ∧
+        let fl : Int := if (floatFrac a).1 then -((floatFrac a).2.1 : Int) else (floatFrac a).2.1
+        if mi then fl ≤ x * (floatFrac a).2.2 else fl < x * (floatFrac a).2.2) := by
+  obtain ⟨hnan, hc⟩ := cmpIntFloat_finite x a ha
+  refine checkRange_of_rangeOk _ _ _ _ _ _ (.i x) _ rfl rfl ?_
+  dsimp only
+  generalize (if (floatFrac a).1 then -((floatFrac a).2.1 : Int) else ((floatFrac a).2.1 : Int)) = fl at hc ⊢
+  generalize (x * ((floatFrac a).2.2 : Int)) = xd at hc ⊢
+  cases mi <;>
+    simp [rangeOk, Value.num?, minOk, numGe, numLt, numEq, hnan, hc, intCompare_gt, intCompare_eq] <;>
+    omega
+
+theorem range_float_int_max (b : Float) (x : Int) (mi ma : Bool) (w : Value)
+    (hb : Float.isFinite' b = true) :
+    checkRange none (some (.float b)) mi ma (.int x) = .ok w ↔
+      (w = .int x ∧
+        let fl : Int := if (floatFrac b).1 then -((floatFrac b).2.1 : Int) else (floatFrac b).2.1
+        if ma then x * (floatFrac b).2.2 ≤ fl else x * (floatFrac b).2.2 < fl) := by
+  obtain ⟨hnan, hc⟩ := cmpIntFloat_finite x b hb
+  refine checkRange_of_rangeOk _ _ _ _ _ _ (.i x) _ rfl rfl ?_
+  dsimp only
+  generalize (if (floatFrac b).1 then -((floatFrac b).2.1 : Int) else ((floatFrac b).2.1 : Int)) = fl at hc ⊢
+  generalize (x * ((floatFrac b).2.2 : Int)) = xd at hc ⊢
+  cases ma <;>
+    simp [rangeOk, Value.num?, maxOk, numGe, numLt, numEq, hnan, hc, intCompare_lt, intCompare_eq] <;>
+    omega
+
+/-- With two bounds, each bound is checked as if it were alone. -/
+theorem range_two_bounds (m M : Value) (mi ma : Bool) (v w : Value) :
+    checkRange (some m) (some M) mi ma v = .ok w ↔
+      (checkRange (some m) none mi ma v = .ok w ∧ checkRange none (some M) mi ma v = .ok w) := by
+  have hr : ∀ x, rangeOk (some m) (some M) mi ma x =
+      (rangeOk (some m) none mi ma x && rangeOk none (some M) mi ma x) := by
+    intro x; simp [rangeOk]
+  unfold checkRange
+  cases hv : v.num? with
+  | none => simp [throw, throwThe, MonadExceptOf.throw]
+  | some x =>
+    simp only [hr x]
+    cases h1 : rangeOk (some m) none mi ma x <;> cases h2 : rangeOk none (some M) mi ma x <;>
+      simp [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
+
+/-- `int()` gives a number only for a bool, a whole number, a float or text. -/
+theorem pyInt?_some_shape (v : Value) (i : Int) (h : pyInt? v = .ok (some i)) :
+    (∃ b, v = .bool b) ∨ (∃ i, v = .int i) ∨ (∃ f, v = .float f) ∨ (∃ s, v = .str s) := by
+  cases v with
+  | bool b => exact Or.inl ⟨b, rfl⟩
+  | int j => exact Or.inr (Or.inl ⟨j, rfl⟩)
+  | float f => exact Or.inr (Or.inr (Or.inl ⟨f, rfl⟩))
+  | str s => exact Or.inr (Or.inr (Or.inr ⟨s, rfl⟩))
+  | _ => simp [pyInt?, pure, Except.pure] at h
+
+/-- Nothing but a whole number, a float or text is accepted as a port. -/
+theorem checkPort_shape (v w : Value) (h : checkPort v = .ok w) :
+    (∃ i, v = .int i) ∨ (∃ f, v = .float f) ∨ (∃ s, v = .str s) := by
+  obtain ⟨i, -, -, -, hp, hb, -⟩ := checkPort_exact v w h
+  rcases pyInt?_some_shape v i hp with ⟨b, rfl⟩ | h'
+  · exact absurd rfl (hb b)
+  · exact h'
+
+theorem checkCoerce_int_shape (v w : Value) (h : checkCoerce .int v = .ok w) :
+    (∃ b, v = .bool b) ∨ (∃ i, v = .int i) ∨ (∃ f, v = .float f) ∨ (∃ s, v = .str s) := by
+  obtain ⟨i, -, hi⟩ := (checkCoerce_int_iff v w).mp h
+  exact pyInt?_some_shape v i hi
+
+/-- Accepted text has at most 4,300 digits (CPython's limit). -/
+theorem checkCoerce_int_str_digits (s : String) (w : Value) (h : checkCoerce .int (.str s) = .ok w) :
+    (s.toList.filter Char.isDigit).length ≤ 4300 := by
+  obtain ⟨i, -, hi⟩ := (checkCoerce_int_iff _ w).mp h
+  unfold pyInt? at hi
+  simp only [bind, Except.bind] at hi
+  cases hr : requireSafe (.str s) with
+  | error e => simp [hr] at hi
+  | ok u =>
+    simp only [hr, pure, Except.pure, Except.ok.injEq] at hi
+    exact ((ProbatioSpec.pyIntOfStr?_iff s i).mp hi).2
+
 theorem coerce_int_value : (HALeanSpec.coerce_int_value) := by
-  refine ⟨⟨fun i => rfl, fun b => rfl, ?_, fun xs w => ?_, ?_⟩, coerce_int_python⟩
+  refine ⟨⟨⟨fun i => rfl, fun b => rfl, ?_, fun xs w => ?_, ?_⟩, coerce_int_python⟩,
+    checkCoerce_int_shape, checkCoerce_int_str_digits⟩
   · intro w h
     have : checkCoerce .int .none = .error (inv "expected int") := rfl
     rw [this] at h; cases h
@@ -245,16 +385,8 @@ theorem coerce_int_value : (HALeanSpec.coerce_int_value) := by
     have : checkCoerce .int (.list xs) = .error (inv "expected int") := rfl
     rw [this] at h; cases h
   · intro v w h
-    unfold checkCoerce at h
-    simp only [bind, Except.bind] at h
-    cases hp : pyInt? v with
-    | error e => simp [hp] at h
-    | ok r =>
-      cases r with
-      | none => simp [hp, throw, throwThe, MonadExceptOf.throw] at h
-      | some i =>
-        simp only [hp, pure, Except.pure, Except.ok.injEq] at h
-        exact ⟨i, h.symm, rfl⟩
+    obtain ⟨i, rfl, hi⟩ := (checkCoerce_int_iff v w).mp h
+    exact ⟨i, rfl, hi⟩
 
 theorem ensure_list_keeps_data : (HALeanSpec.ensure_list_keeps_data) := by
   refine ⟨rfl, fun xs => rfl, ?_⟩

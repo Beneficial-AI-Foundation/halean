@@ -1,0 +1,41 @@
+# A `choose` option must be a mapping with `conditions` and `sequence` (HA's schema:
+# `ensure_list`, then `{Required(conditions), Required(sequence)}`), so `choose: 1` and an
+# option without one of the keys are refused at load, as in Home Assistant (re-review 2,
+# issue 4). Controls: one option written as a mapping, a list of options, and `choose: null`
+# (an empty list) with a `default`.
+differential: false
+differential_reason: "HA refuses the whole configuration at load; HALean refuses each automation on its own"
+automations:
+  - id: choose_number
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{choose: 1}]
+  - id: no_sequence
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{choose: [{conditions: []}]}]
+  - id: no_conditions
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{choose: {sequence: [{event: never}]}}]
+  - id: one_mapping
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{choose: {conditions: [], sequence: [{event: one_mapping}]}}]
+  - id: a_list
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{choose: [{conditions: "{{ false }}", sequence: [{event: never}]}, {conditions: [], sequence: [{event: a_list}]}]}]
+  - id: empty_with_default
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{choose: null, default: [{event: empty_with_default}]}]
+states: []
+expect_init:
+  - {type: unsupported, kind: automation, index: 0, id: choose_number}
+  - {type: unsupported, kind: automation, index: 1, id: no_sequence}
+  - {type: unsupported, kind: automation, index: 2, id: no_conditions}
+steps:
+  - at: 1
+    send: {type: event, event_type: go}
+    expect:
+      - {type: automation_triggered, id: one_mapping}
+      - {type: fire_event, event_type: one_mapping}
+      - {type: automation_triggered, id: a_list}
+      - {type: fire_event, event_type: a_list}
+      - {type: automation_triggered, id: empty_with_default}
+      - {type: fire_event, event_type: empty_with_default}

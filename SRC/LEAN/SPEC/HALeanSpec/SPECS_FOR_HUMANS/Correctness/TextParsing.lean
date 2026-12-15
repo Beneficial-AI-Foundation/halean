@@ -22,12 +22,12 @@ namespace HALean.Template
 /--PRIMARY SPEC
 Reading a time of day such as `07:30` or `07:30:15` (plain ASCII text) with HALean's
 `parseTimeSeconds` gives exactly what a hand-written Lean model of Home Assistant's `parse_time`
-says, with the one exception that numbers of any length are read: the text is split at colons, the
-first two or three parts are read as whole numbers with Python's `int()` grammar (surrounding
-whitespace, an optional sign, digits with single underscores between them; unlike CPython, HALean
-does not refuse a part with more than 4,300 digits), later parts are ignored, hours must be 0-23
-and minutes and seconds 0-59; the result is the number of seconds after midnight. That this model
-matches Home Assistant's Python is checked by reading and tests, not proved.
+says: the text is split at colons, the first two or three parts are read as whole numbers with
+Python's `int()` grammar (surrounding whitespace, an optional sign, digits with single underscores
+between them; a part with more than 4,300 digits is refused, as CPython's `int()` refuses it),
+later parts are ignored, hours must be 0-23 and minutes and seconds 0-59; the result is the number
+of seconds after midnight. That this model matches Home Assistant's Python is checked by reading
+and tests, not proved.
 -/
 def _root_.HALeanSpec.parseTimeSeconds_iff : Prop :=
   ∀ (s : String) (t : Nat),

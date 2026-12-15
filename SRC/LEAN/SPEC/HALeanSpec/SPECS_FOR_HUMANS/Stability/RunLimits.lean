@@ -29,8 +29,10 @@ never has more runs than its `max` setting. This is proved in two ways: from an 
 automations all have a `max` of at least 1 (any later `init` too), and for the lines
 `halean-automation` reads (`processLine`), where the configuration decoder refuses a `max` below 2,
 as Home Assistant does, so no condition on `max` is needed: every automation the decoder accepts has
+the mode its `mode` setting names (`single` when none is given; any other value is refused) and has
 a limit of at least 2, and that limit is the configured `max` read as a whole number, or 10 when no
-`max` is given. A run counts while it is running or waiting in the queue; branches inside a
+`max` is given (a JSON number is read through `Value.ofJson`, a `partial` function, so that this
+reading matches Python's `int()` is tested, not proved). A run counts while it is running or waiting in the queue; branches inside a
 `parallel` action are not counted. The statement is about HALean's hand-written Lean model of the
 engine; its agreement with Home Assistant is by reading and tests only.
 -/
@@ -52,6 +54,9 @@ def _root_.HALeanSpec.runs_bounded : Prop :=
     (field? j "max" = none → x.maxRuns = 10) ∧
     (∀ v, field? j "max" = some v →
       ∃ i : Int, pyIntOfJson? v = some i ∧ 2 ≤ i ∧ x.maxRuns = i.toNat))
+  -- the decoded mode is the configured one (`single` when the key is absent)
+  ∧ (∀ (j : Lean.Json) (n : Nat) (eid : Option String) (x : Automation),
+    decodeAutomation j n eid = .ok x → HALeanSpec.ModeOf (field? j "mode") = some x.mode)
 
 end HALean.Automation
 
@@ -77,8 +82,10 @@ open Lean
 /--PRIMARY SPEC
 When a top-level run of an automation finishes, for any reason (done, stopped, aborted, failed
 condition or error), it is no longer in the list of live runs when the engine is done finishing it:
-answering a waiting caller, releasing the queue and starting the next queued run do not bring it
-back, so a finished run never counts against `max` again. This is stated for an engine without
+answering a waiting caller and releasing the queue (which wakes the next queued run; it starts after
+this one is finished) do not bring it back, so a finished run never counts against `max` again.
+Runs stopped from outside (a `restart`, turning the automation off, a reload) are removed by the
+stop step, which this row does not cover. This is stated for an engine without
 script entities whose run ids were all handed out by the engine, and it assumes that the engine's
 limit on nested handler calls is at least 1 (it is 10,000; the proofs treat it as an unknown
 number).

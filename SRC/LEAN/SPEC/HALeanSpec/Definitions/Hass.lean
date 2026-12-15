@@ -74,6 +74,19 @@ structure Keeps (h h' : Hass) : Prop where
 
 end HALean.Core.Hass
 
+namespace HALean.Core.Hass
+open HALean.Core HALean.Core.EventBus
+
+/-- Parking the main task keeps its frames and queues its own step (`sleep(0)`) or adds it to the
+future's waiters. -/
+def ParkMainParks (pm : Hass → Wait → List Frame → Hass) : Prop :=
+  ∀ (h : Hass) (w : Wait) (k : List Frame),
+    (pm h w k).mainCont = k ∧
+    (w = .soon → (pm h w k).ready = h.ready ++ [.step 0]) ∧
+    (∀ f ws, w = .fut f → h.futOf f = .pending ws → (pm h w k).futOf f = .pending (ws ++ [0]))
+
+end HALean.Core.Hass
+
 namespace HALeanSpec
 open Lean
 

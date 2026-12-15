@@ -28,8 +28,9 @@ for it, first delivers its `state_changed` (or `state_reported`) event, with tha
 LOCAL and the write's time, to every listener present that should get it, once each in that first
 round, before any other event is delivered, as long as the core does not reject the operation. (This
 is about deliveries only: a listener's own actions, such as a service call it makes, can run, and
-its errors can be logged, before the next listener receives the event; only the events they fire are
-queued.) The driver's `set` operation is that action at the core's fuel.
+its errors can be logged, before the next listener receives the event; the events they fire wait in
+the bus's queue, and a coroutine listener's steps after it first suspends run later, in its task.)
+The driver's `set` operation is that action at the core's fuel.
 -/
 def _root_.HALeanSpec.set_delivers_first : Prop :=
   -- (A) any state write when nothing is dispatching, whatever its context argument

@@ -35,7 +35,7 @@ inductive Input where
       -- automations run in the same engine (after the scripts), so their
       -- calls of `script.*` run these scripts; those rejected (id, reason);
       -- their configs, for the variable names they pass to scripts
-      (automations : List Automation := []) (badAutomations : List (String × String) := [])
+      (automations : List Automation := []) (badAutomations : List Rejected := [])
       (automationConfigs : List Json := [])
   /-- A call of `script.<service>` from outside (HA, a user, an automation):
   `ServiceRegistry.async_call(..., blocking=True)`. -/
@@ -123,14 +123,16 @@ def reloadScripts (ok : List (ScriptEntity × Automation)) (restored : List (Str
 def Service.owns (sv : Service) (eid : String) : Bool :=
   sv.engine.scripts.any fun s => s.alive && s.entityId == eid
 
-/-- One input. Returns the new state, the commands, and the scripts that
-were not loaded (object id, reason). -/
-def Service.step (sv : Service) (i : Input) : Service × List Cmd × List (String × String) :=
+/-- One input. Returns the new state, the commands, and what was not loaded: the automations
+refused before (`init`), then the scripts (`id`: the object id; no `index`). -/
+def Service.step (sv : Service) (i : Input) : Service × List Cmd × List Rejected :=
   match i with
   | .init scripts states now loc autos badAutos autoCfgs =>
     let decoded := decodeAll scripts autoCfgs
     let ok := decoded.filterMap fun (_, r) => r.toOption
-    let bad := decoded.filterMap fun (k, r) => match r with | .error m => some (k, m) | .ok _ => none
+    let bad : List Rejected := decoded.filterMap fun (k, r) => match r with
+      | .error m => some { id := k, reason := m }
+      | .ok _ => none
     let restored := states.filterMap fun s =>
       if s.entityId.startsWith "script." then (lastTriggeredOf s).map (s.entityId, ·) else none
     let e0 : Engine := { states := states.map (fun s => (s.entityId, s)), now,
@@ -166,7 +168,9 @@ def Service.step (sv : Service) (i : Input) : Service × List Cmd × List (Strin
   | .reload scripts now =>
     let decoded := decodeAll scripts sv.automationConfigs
     let ok := decoded.filterMap fun (_, r) => r.toOption
-    let bad := decoded.filterMap fun (k, r) => match r with | .error m => some (k, m) | .ok _ => none
+    let bad : List Rejected := decoded.filterMap fun (k, r) => match r with
+      | .error m => some { id := k, reason := m }
+      | .ok _ => none
     let act : EM (List (String × Int)) := do
       advanceTo now
       let r ← reloadScripts ok sv.restored

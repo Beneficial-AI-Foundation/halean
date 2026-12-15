@@ -9,6 +9,7 @@
 -/
 import SPEC.HALeanSpec
 import PROOF.HALeanProofs.Core.EventBusProofs
+import PROOF.HALeanProofs.Core.Review2EventBus
 
 namespace HALean.Core.EventBus
 
@@ -327,5 +328,38 @@ theorem once_leaves_table :
     (∃ d ∈ (run Bus.new ops).deliveries, d.job = k ∧ d.once = true) → Gone k (run Bus.new ops) := by
   rintro ops k ⟨d, hd, rfl, ho⟩
   exact (big_run Bus.new ops big_new).gone d hd ho
+
+/-- A listener registered by a top-level `listen_once`, named by its number: as soon as it has
+received any event it is out of the table for good. -/
+theorem once_leaves_table_listen (ops : List (Nat × Op)) (now : Nat) (id et : String)
+    (react : List Reaction) (rt : Option Nat) (later : List (Nat × Op)) :
+    0 < jobCount (run Bus.new ops).nextKey
+      (run Bus.new (ops ++ (now, .call (.listen id et true none none react rt)) :: later)).deliveries →
+    Gone (run Bus.new ops).nextKey
+      (run Bus.new (ops ++ (now, .call (.listen id et true none none react rt)) :: later)) := by
+  intro hpos
+  have hw : WF (run Bus.new ops) := run_wf Bus.new ops wf_new
+  have hd : DJ (run Bus.new ops) := run_DJ ops wf_new DJ_new
+  have hex : ∃ b1, listenOp (run Bus.new ops) id et true none none react rt = .ok b1 := by
+    cases hl : listenOp (run Bus.new ops) id et true none none react rt with
+    | ok b1 => exact ⟨b1, rfl⟩
+    | error e =>
+      exfalso
+      unfold listenOp at hl
+      simp only [asyncListenOnce] at hl
+      cases hl
+  obtain ⟨b1, hl⟩ := hex
+  have hfin := run_OO later (listenOnce_OO hw hd hl)
+  have hrun : run Bus.new (ops ++ (now, .call (.listen id et true none none react rt)) :: later)
+      = run b1 later := by
+    rw [run_append]
+    simp only [run, step, step.react1Top, hl]
+  unfold jobCount at hpos
+  obtain ⟨d, hdm⟩ := List.exists_mem_of_length_pos hpos
+  obtain ⟨hdm, hk⟩ := List.mem_filter.mp hdm
+  have hk' : d.job = (run Bus.new ops).nextKey := by simpa using hk
+  refine once_leaves_table _ _ ⟨d, hdm, hk', ?_⟩
+  rw [hrun] at hdm
+  exact hfin.2.2 d hdm hk'
 
 end HALean.Core.EventBus

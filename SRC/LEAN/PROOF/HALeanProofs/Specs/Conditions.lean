@@ -11,7 +11,8 @@ theorem condition_and_true_exact : HALeanSpec.condition_and_true_exact := by
   delta HALeanSpec.condition_and_true_exact; exact HALean.Automation.evalAnd_true_iff
 
 theorem condition_and_false_exact : HALeanSpec.condition_and_false_exact := by
-  delta HALeanSpec.condition_and_false_exact; exact ⟨HALean.Automation.evalAnd_false_iff, HALean.Automation.evalAnd_ne_none⟩
+  delta HALeanSpec.condition_and_false_exact; exact ⟨HALean.Automation.evalAnd_false_iff, HALean.Automation.evalAnd_ne_none,
+    fun _ _ => rfl⟩
 
 theorem condition_or_exact : HALeanSpec.condition_or_exact := by
   delta HALeanSpec.condition_or_exact
@@ -49,7 +50,8 @@ theorem script_conditions_exact : HALeanSpec.script_conditions_exact := by
 
 theorem timeBound_refuses_nonstring : HALeanSpec.timeBound_refuses_nonstring := by
   delta HALeanSpec.timeBound_refuses_nonstring
-  exact fun j k v hf hs => HALean.Automation.timeBound?_nonstring j k v hf hs
+  exact ⟨fun j k v hf hs => HALean.Automation.timeBound?_nonstring j k v hf hs,
+    HALean.Automation.timeBound?_none_iff, HALean.Automation.timeBound?_fixed_iff⟩
 
 theorem continue_on_error_cv_boolean : HALeanSpec.continue_on_error_cv_boolean := by
   delta HALeanSpec.continue_on_error_cv_boolean

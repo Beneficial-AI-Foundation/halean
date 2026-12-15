@@ -81,9 +81,9 @@ When an automation is triggered and its variables and conditions pass, the run m
 run in progress the new run starts at once; otherwise `single` refuses ("Already running"),
 `restart` decides to stop the running ones and start the new one, and `queued` and `parallel` refuse
 when exactly `max` runs exist ("Maximum number of runs exceeded"), else `queued` puts the new run at
-the end of the queue without starting it and `parallel` starts it at once. (This is the decision
-only. That the engine, on a `restart` decision, then stops the running ones and the new run starts
-is not proved; a further trigger can stop the replacement before it starts, as in Home Assistant.)
+the end of the queue without starting it and `parallel` starts it at once. (For `restart` this is
+the decision only: that the engine then stops the running ones and the new run starts is not
+proved; a further trigger can stop the replacement before it starts, as in Home Assistant.)
 -/
 def _root_.HALeanSpec.admit_exact : Prop :=
   (∀ (mode : Mode) (m n : Nat), admit mode m n = HALeanSpec.admitTable mode m n)

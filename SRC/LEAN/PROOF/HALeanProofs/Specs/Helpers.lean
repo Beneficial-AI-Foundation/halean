@@ -11,7 +11,7 @@ theorem helpers_call_bridge : HALeanSpec.helpers_call_bridge :=
   HALean.Helpers.call_bridge
 
 theorem selectTargets_all_in_domain : HALeanSpec.selectTargets_all_in_domain :=
-  fun ids i h => HALean.Helpers.selectTargets_all_in_domain_aux ids i h
+  ⟨fun ids i h => HALean.Helpers.selectTargets_all_in_domain_aux ids i h, HALean.Helpers.call_all_bridge⟩
 
 theorem helpers_call_stays_in_domain : HALeanSpec.helpers_call_stays_in_domain :=
   HALean.Helpers.call_stays_in_domain
@@ -43,8 +43,11 @@ theorem input_select_keeps_valid_option : HALeanSpec.input_select_keeps_valid_op
   delta HALeanSpec.input_select_keeps_valid_option; exact ⟨HALean.Helpers.InputSelect.selectOption_valid, HALean.Helpers.InputSelect.selectIndex_valid, HALean.Helpers.InputSelect.offsetIndex_valid, HALean.Helpers.InputSelect.setOptions_valid, HALean.Helpers.InputSelect.h_sel, HALean.Helpers.InputSelect.h_first, HALean.Helpers.InputSelect.h_last, HALean.Helpers.InputSelect.h_next, HALean.Helpers.InputSelect.h_prev, HALean.Helpers.InputSelect.h_opts, helpers_call_bridge⟩
 
 theorem input_select_create_valid : HALeanSpec.input_select_create_valid := by
-  delta HALeanSpec.input_select_create_valid; exact ⟨⟨HALean.Helpers.InputSelect.create_valid, HALean.Helpers.InputSelect.state_of_valid⟩,
-    HALean.Helpers.InputSelect.decode_initial⟩
+  delta HALeanSpec.input_select_create_valid; exact ⟨⟨⟨HALean.Helpers.InputSelect.create_valid, HALean.Helpers.InputSelect.state_of_valid⟩,
+    HALean.Helpers.InputSelect.decode_initial⟩, HALean.Helpers.InputSelect.decode_accepts_iff⟩
+
+theorem input_select_starts_at_initial : HALeanSpec.input_select_starts_at_initial := by
+  delta HALeanSpec.input_select_starts_at_initial; exact HALean.Helpers.InputSelect.create_initial
 
 theorem counter_stays_in_bounds : HALeanSpec.counter_stays_in_bounds := by
   delta HALeanSpec.counter_stays_in_bounds; exact ⟨HALean.Helpers.Counter.increment_inBounds, HALean.Helpers.Counter.decrement_inBounds, HALean.Helpers.Counter.reset_inBounds, HALean.Helpers.Counter.setValue_inBounds, fun e => ⟨HALean.Helpers.Counter.cfg_inc e, HALean.Helpers.Counter.cfg_dec e, HALean.Helpers.Counter.cfg_reset e⟩, HALean.Helpers.Counter.h_inc, HALean.Helpers.Counter.h_dec, HALean.Helpers.Counter.h_reset, HALean.Helpers.Counter.h_set, helpers_call_bridge⟩

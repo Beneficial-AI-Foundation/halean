@@ -55,7 +55,7 @@ first theorem about whole executions of `Engine.step` is in
 | `runs_bounded` | start the engine with no script entities (the engine of `halean-automation`; `halean-script`, with script entities, is not covered), by `init` with every automation at `max ≥ 1` or from the lines `processLine` reads (the decoder refuses `max < 2`), and feed it any inputs: a `single` or `restart` automation has at most one live run, a `queued` or `parallel` automation at most `max` (live = running or queued, `parallel` branches excluded). A fact about HALean's own Lean model of the engine; agreement with Home Assistant is by reading and tests |
 | `Inv.step`, `Inv.steps` | the invariant behind it (no script entities, every automation within its bound) holds after any input and any sequence of inputs |
 | `HPres.engine` | every run handler (`drive`, `finishRun`, `releaseQueue`, `finishBranch`, `answer`, `continueNow`, `stopRun`, `cancelRun`, `startScript`, `callLocal`) keeps the invariant, at every nesting depth |
-| `Inv.admitted`, `Pres.restartRun` | `triggerAutomation`'s admission keeps the bound: without `restart` one run is added below the bound; with `restart` every older run of the automation is stopped first, then the new run is admitted again (HA adds it first; nothing outside the engine can tell the difference) |
+| `Inv.admitted`, `Pres.restartRun` | `triggerAutomation`'s admission keeps the bound: without `restart` one run is added below the bound; with `restart` every older run of the automation is stopped first, then the new run is admitted again (HA adds it first; that nothing outside the engine can tell the difference is argued, not proved) |
 
 The bound needs `max ≥ 1`. HALean did not enforce that until the proof was
 attempted: the automation decoder took the JSON number's mantissa, so `max: 0`
@@ -128,10 +128,11 @@ Worth proving next, once the helpers are connected to the engine: for an
 closed system (e.g. "this `input_boolean` is never on while that `timer` is
 idle").
 
-## Functions proved to compute what upstream computes
+## Functions proved to meet a specification written from upstream
 
 The theorems above are properties. These go further: for a whole function,
-what the upstream Python returns is written down as a Lean predicate (a
+what the upstream Python returns is written down by hand as a Lean predicate
+(that the predicate says what Python does is tested, not proved) (a
 regex clause by clause, a string method's documented result), and the
 translation is proved to decide exactly that predicate. The manifest marks
 these entries `proven`, and only these: an entry with theorems that state
@@ -145,7 +146,7 @@ short enough to check by eye.
 | `core.py::valid_entity_id` | `validEntityId_iff` | `EntityIdRe`: `^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$`, `$` also before one final newline |
 | `core.py::valid_domain` | `validDomain_iff` | `DomainRe`: `^(?!.+__)(?!_)[\da-z_]+(?<!_)$` |
 | `core.py::split_entity_id` | `splitEntityId_some` | `str.partition(".")`, `ValueError` (here `none`) when either side is empty |
-| Python's `int(str)` (base 10), used by the `int` filter, `Coerce(int)`, `cv.time_period`, `repeat` counts | `parseIntChars_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/PyIntSpec.lean`) | whitespace (`Py_ISSPACE`), an optional sign, `digit (["_"] digit)*`, whitespace; ASCII text (non-ASCII is refused with an error) |
+| Python's `int(str)` (base 10), used by the `int` filter, `Coerce(int)`, `cv.time_period`, `repeat` counts | `parseIntChars_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/PyIntSpec.lean`) | whitespace (`Py_ISSPACE`), an optional sign, `digit (["_"] digit)*`, whitespace; ASCII text (non-ASCII is refused with an error). The grammar is written from CPython's; that it is CPython's is tested, not proved |
 | `util/dt.py::parse_time` (`cv.time`: time triggers, time conditions, templates) | `parseTimeSeconds_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/ParseTimeSpec.lean`) | `str.split(":")`, `int()` of the first two or three parts (later ones ignored), `datetime.time`'s ranges |
 | `helpers/template/__init__.py::is_template_string` (decides which config strings are templates) | `isTemplateString_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/SyntaxSpec.lean`) | `"{" in s and ("{%" in s or "{{" in s or "{#" in s)` |
 | `helpers/config_validation.py::boolean` on strings (service schemas, template trigger results) | `cvBooleanText_iff` (`SRC/LEAN/PROOF/HALeanProofs/Template/CvBooleanSpec.lean`) | `value.lower().strip()` is one of the true / false words; `str.isspace` is the exact Unicode set |
@@ -236,7 +237,7 @@ own semantics for numbers, strings and comparisons. Candidate properties:
 
 | Theorem | Says |
 |---|---|
-| `set_same_only_reports` | same state and Python-equal attributes (no `force_update`): the stored state is the old one with only `last_reported` moved, and the only event is `state_reported` |
+| `set_same_only_reports` | same state and Python-equal attributes (no `force_update`): the stored state is the old one with only `last_reported` moved, the only event is `state_reported`, and a write given no context uses up one fresh context id (a write given a context uses none) |
 | `set_same_state_keeps_last_changed` | setting the same state never moves `last_changed`, whatever the attributes |
 | `set_frame` | a set stores the entity and changes no other entity |
 | `set_keys`, `remove_keys`, `mem_domainEntityIds` | the entity ids (of a domain) are exactly those set and not removed since |
@@ -274,7 +275,7 @@ Proved in `SRC/LEAN/PROOF/HALeanProofs/Core/EventBusProofs.lean`:
 |---|---|
 | `once_at_most_once` | from a new bus, after any sequence of operations, every `async_listen_once` listener has been delivered at most once (including when it is unsubscribed mid-dispatch, re-fires its own type, or the event type is `*`) |
 | `gone_silent` | a listener that is not in the table (and whose key is never reused) receives nothing more, whatever happens next |
-| `unsub_gone` | after its remove callback runs, a listener stored once under its own event type is out of the table |
+| `unsub_gone` | after its remove callback runs, a listener stored once under its own event type is out of the table for good: its number is never handed out again, and it receives no event in any operation that follows (a listener whose remove callback another listener runs while an event is being delivered still receives that event, as in Home Assistant) |
 | `reachable_wf` | every bus reachable from `Bus.new` satisfies `WF`: table keys were handed out already, no listener list repeats a key, and every stored remove callback `(et, k)` names a handed-out key whose listener sits only in the entry for `et` that `Table.get` finds (event types need not be distinct: `init` may repeat them) |
 | `unsub_gone_reachable`, `unsub_gone_wf` | on any reachable (or well-formed) bus, running the remove callback stored under `id` takes its listener out of the table, with no further hypotheses |
 | `unsub_silent` | from a new bus, after any operations, unsubscribing `id` means its listener receives nothing more and stays out of the table over any later operations |
@@ -311,7 +312,7 @@ main task left waiting). Proved in `SRC/LEAN/PROOF/HALeanProofs/Core/HassProofs.
 | `runJob_deliveries` | a listener run during a dispatch delivers the event to itself only (unless opaque or a `listen_once` that already ran), and only uses up its own `listen_once` |
 | `dispatchLoop_deliveries` | a dispatch delivers the one `Event` to exactly the `deliverable` listeners of the snapshot (filter passes; not a used-up `listen_once`), once each, in snapshot order, coroutine listeners included |
 | `fireInternal_first` | when nothing is dispatching, the deliveries of a fire start with exactly those deliveries (the event has the fired type, data and context); everything the listeners caused comes after |
-| `set_delivers_first` | the same for a successful `async_set`: its `state_changed` (or `state_reported`) reaches each matching listener present when it is fired once in that first round, before any other event is delivered (a listener that fires the same event again can receive it again later) |
+| `set_delivers_first` | the same for a successful `async_set`: its `state_changed` (or `state_reported`) reaches each matching listener present when it is fired once in that first round, before any other event is delivered (a listener that fires the same event again can receive it again later; the events listeners fire wait in the bus's queue, and a coroutine listener's steps after it first suspends run later, in its task) |
 
 The statements are those of the core without tasks; none needed a new
 hypothesis ("no async jobs" was not required). In
@@ -321,7 +322,7 @@ hypothesis ("no async jobs" was not required). In
 |---|---|
 | `keeps` | nothing synchronous (firing, dispatching, listeners, scripts, service calls, starting eager tasks, parking suspended ones, resolving futures) reorders the ready queue: it only appends to it, and the main task's frames are untouched |
 | `runHandle_fifo`, `resume_main_fifo` | **FIFO**: when the loop pops a handle (a task's step, a done callback, `_on_completion`, or the main task's step) and runs it, the handles behind it stay in front of everything it queues, so a task resumed (by `sleep(0)` or a resolved future) runs before every handle queued later |
-| `blockTillDone_no_tasks` | when `hass.async_block_till_done()` returns, no task is left in `hass._tasks` |
+| `blockTillDone_no_tasks` | when `hass.async_block_till_done()` returns, no task is left in the model's task list (HALean's model of `hass._tasks`; distinct task ids are assumed) |
 
 Next candidates: a handler's state write called (blocking) when nothing is
 dispatching is delivered before `async_call` returns; FIFO order of the queue

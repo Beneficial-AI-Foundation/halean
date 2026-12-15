@@ -29,12 +29,12 @@ theorem unsub_gone_reachable : HALeanSpec.unsub_gone_reachable := by
   delta HALeanSpec.unsub_gone_reachable; exact HALean.Core.EventBus.unsub_gone_reachable
 
 theorem snapshot_match_all : HALeanSpec.snapshot_match_all := by
-  delta HALeanSpec.snapshot_match_all; exact ⟨HALean.Core.EventBus.snapshot_match_all_literal.1, HALean.Core.EventBus.snapshot_match_all_literal.2, fun _ _ _ => rfl, fun now b f ctx hd hl => HALean.Core.EventBus.asyncFire_entry now b f ctx hd hl, HALean.Core.Hass.fireInternal_first⟩
+  delta HALeanSpec.snapshot_match_all; exact ⟨HALean.Core.EventBus.snapshot_match_all_literal.1, HALean.Core.EventBus.snapshot_match_all_literal.2, fun _ _ _ => rfl, fun now b f ctx hd hl => HALean.Core.EventBus.asyncFire_entry now b f ctx hd hl, HALean.Core.Hass.fireInternal_first, HALean.Core.EventBus.dispatch_deliveries, HALean.Core.EventBus.asyncFire_queue_nil⟩
 
 theorem unsub_keeps_others : HALeanSpec.unsub_keeps_others := by
   delta HALeanSpec.unsub_keeps_others; exact HALean.Core.EventBus.unsub_keeps_others
 
 theorem once_leaves_table : HALeanSpec.once_leaves_table := by
-  delta HALeanSpec.once_leaves_table; exact HALean.Core.EventBus.once_leaves_table
+  delta HALeanSpec.once_leaves_table; exact ⟨HALean.Core.EventBus.once_leaves_table, HALean.Core.EventBus.once_leaves_table_listen⟩
 
 end HALeanProofs

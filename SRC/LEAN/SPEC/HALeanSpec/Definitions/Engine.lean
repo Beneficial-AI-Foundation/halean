@@ -151,3 +151,18 @@ def _root_.HALeanSpec.chooseNextC (coe : Bool) (env : CondEnv)
   | none, none => .seq as c :: rest
 
 end HALean.Automation
+
+namespace HALeanSpec
+open Lean HALean.Automation
+
+/-- `vol.In(SCRIPT_MODE_CHOICES)` with default `single`: the mode a `mode` value configures
+(`none`: the value is refused). -/
+def ModeOf : Option Json → Option Mode
+  | none => some .single
+  | some (.str "single") => some .single
+  | some (.str "restart") => some .restart
+  | some (.str "queued") => some .queued
+  | some (.str "parallel") => some .parallel
+  | _ => none
+
+end HALeanSpec

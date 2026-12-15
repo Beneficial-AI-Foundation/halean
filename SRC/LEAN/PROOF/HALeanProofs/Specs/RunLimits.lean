@@ -9,7 +9,8 @@ namespace HALeanProofs
 
 theorem runs_bounded : HALeanSpec.runs_bounded := by
   delta HALeanSpec.runs_bounded; exact ⟨HALean.Automation.runs_bounded, HALean.Automation.runs_bounded_lines,
-    HALean.Automation.decodeAutomation_max, HALean.Automation.decodeAutomation_maxRuns⟩
+    HALean.Automation.decodeAutomation_max, HALean.Automation.decodeAutomation_maxRuns,
+    HALean.Automation.decodeAutomation_mode⟩
 
 theorem admit_bounded : HALeanSpec.admit_bounded := by
   delta HALeanSpec.admit_bounded; exact ⟨HALean.Automation.admit_bounded_all, HALean.Automation.admit_restart_start⟩

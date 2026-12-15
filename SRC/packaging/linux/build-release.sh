@@ -51,7 +51,7 @@ Python 3.13+; uv installs the rest):
   HA_TOKEN=<long-lived access token> \
   uv run bridge/bridge.py automations.yaml --dry-run
 
-Without uv: pip install pyyaml "websockets>=13", then python bridge/bridge.py ...
+Without uv: pip install pyyaml "websockets>=13" tzdata, then python bridge/bridge.py ...
 The bridge finds the engine in bin/ next to it.
 Docs: https://github.com/Beneficial-AI-Foundation/halean
 TXT

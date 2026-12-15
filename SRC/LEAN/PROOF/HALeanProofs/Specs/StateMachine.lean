@@ -37,6 +37,9 @@ theorem set_then_get : HALeanSpec.set_then_get := by
 theorem force_changes : HALeanSpec.force_changes := by
   delta HALeanSpec.force_changes; exact HALean.Core.StateMachine.force_changes
 
+theorem set_fires_its_event : HALeanSpec.set_fires_its_event := by
+  delta HALeanSpec.set_fires_its_event; exact HALean.Core.StateMachine.set_fires_its_event
+
 theorem remove_succeeds : HALeanSpec.remove_succeeds := by
   delta HALeanSpec.remove_succeeds; exact HALean.Core.StateMachine.remove_succeeds
 

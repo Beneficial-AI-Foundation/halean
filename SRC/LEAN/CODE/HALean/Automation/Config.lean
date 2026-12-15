@@ -380,10 +380,21 @@ def timeBound? (j : Json) (k : String) : D (Option TimeBound) :=
     | .ok s => timeBoundStr k s
     | .error _ => throw s!"invalid {k}: {v.compress}"
 
+/-- `WEEKDAYS` (`homeassistant/const.py`). -/
+def WEEKDAYS : List String := ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+/-- `weekday` of a time condition or a time trigger (`cv.weekdays`:
+`All(ensure_list, [In(WEEKDAYS)])`): absent is no restriction; every entry must be one of the
+seven spellings in `WEEKDAYS` (lower case), else the value is refused. -/
 def weekday? (j : Json) : D (Option (List String)) :=
   match field? j "weekday" with
   | none => pure none
-  | some v => some <$> strList v
+  | some v =>
+    match strList v with
+    | .error m => throw m
+    | .ok xs =>
+      if xs.all WEEKDAYS.contains then pure (some xs)
+      else throw s!"value must be one of {WEEKDAYS} for dictionary value @ data['weekday']"
 
 /-- The variables HALean passes to every template. Run templates also see
 `repeat`, the automation's variables and `this` (`decodeAutomation`);
@@ -537,6 +548,32 @@ def attrKey (j : Json) : D Unit :=
   | none | some (.str _) => pure ()
   | some v => throw s!"a non-string attribute name {v.compress} is not supported by HALean"
 
+/-- `attribute` of a `numeric_state` trigger (`cv.match_all`): as `attrKey`, and an empty
+(`null`) attribute is accepted, as in HA, where it means the entity's main state. (HA loads
+any other key too, but such a trigger never fires there; HALean refuses it.) -/
+def attrKeyOrNull (j : Json) : D Unit :=
+  match field? j "attribute" with
+  | some .null => pure ()
+  | _ => attrKey j
+
+/-- The checks of `TIME_CONDITION_SCHEMA`, shared by an enabled and a disabled time condition,
+wherever it is written (under `conditions`, or as an action): at least one of `before`, `after`
+and `weekday`, and each of them read by its reader. -/
+def timeCondition (j : Json) : D (Option TimeBound × Option TimeBound × Option (List String)) := do
+  -- `has_at_least_one_key(before, after, weekday)`
+  if !has j "before" && !has j "after" && !has j "weekday" then
+    throw "must contain at least one of before, after, weekday."
+  return (← timeBound? j "before", ← timeBound? j "after", ← weekday? j)
+
+/-- `probatio.Exclusive(CONF_FROM, CONF_FROM)` / `Exclusive(CONF_NOT_FROM, CONF_FROM)` of a state
+trigger, and the same for `to`: both keys of a pair present is refused, whatever their values.
+Checked for a disabled trigger too. -/
+def stateExclusive (j : Json) : D Unit := do
+  if has j "from" && has j "not_from" then
+    throw "two or more values in the same group of exclusion 'from' @ data[<from>]"
+  if has j "to" && has j "not_to" then
+    throw "two or more values in the same group of exclusion 'to' @ data[<to>]"
+
 def noTemplate (j : Json) (k : String) : D Unit :=
   if has j k then throw s!"'{k}' (templates) is not supported" else pure ()
 
@@ -544,12 +581,7 @@ partial def decodeCondition (j : Json) (nm : List String := TEMPLATE_VARS) : D C
   if !(← isEnabled j) then
     -- HA's schema checks a disabled condition too (`enabled` is read only when it runs): a
     -- disabled time condition goes through the same readers as an enabled one
-    if str? j "condition" == some "time" then
-      if !has j "before" && !has j "after" && !has j "weekday" then
-        throw "must contain at least one of before, after, weekday."
-      discard (timeBound? j "before")
-      discard (timeBound? j "after")
-      discard (weekday? j)
+    if str? j "condition" == some "time" then discard (timeCondition j)
     return .disabled
   -- shorthand `- and: [...]`, `- or: [...]`, `- not: [...]`
   for k in ["and", "or", "not"] do
@@ -608,13 +640,13 @@ partial def decodeCondition (j : Json) (nm : List String := TEMPLATE_VARS) : D C
     -- "always true"
     if !has j "below" && !has j "above" then
       throw "must contain at least one of below, above."
+    -- `Optional(CONF_ATTRIBUTE): str`: a value that is not text (`[]`, `null`) is refused
+    attrKey j
     return .numericState (← entityIds j) (← bound? j "below") (← bound? j "above")
       (str? j "attribute") (← valueTemplate? j nm)
   | "time" =>
-    -- `has_at_least_one_key(before, after, weekday)`
-    if !has j "before" && !has j "after" && !has j "weekday" then
-      throw "must contain at least one of before, after, weekday."
-    return .time (← timeBound? j "before") (← timeBound? j "after") (← weekday? j)
+    let (before, after, weekday) ← timeCondition j
+    return .time before after weekday
   | "trigger" => return .trigger (← strList ((field? j "id").getD .null))
   | "template" =>
     match field? j "value_template" with
@@ -794,6 +826,13 @@ def mqttQos (v : Json) : D Nat := do
   | some _ => throw "value must be one of [0, 1, 2] for dictionary value @ data['qos']"
   | none => throw "expected int for dictionary value @ data['qos']"
 
+/-- Whether a text starts as a Python bytes literal does: one of the prefixes Python's
+literal syntax accepts for bytes (`b`, `B`, `br`, `bR`, `Br`, `BR`, `rb`, `rB`, `Rb`, `RB`),
+then a quote (`'` or `"`). -/
+def isBytesLiteralStart (s : String) : Bool :=
+  ["b", "B", "br", "bR", "Br", "BR", "rb", "rB", "Rb", "RB"].any fun p =>
+    s.startsWith (p ++ "'") || s.startsWith (p ++ "\"")
+
 /-- The names Python's codec registry resolves to `utf_8`
 (`encodings.normalize_encoding`, then the alias table). -/
 def isUtf8Encoding (s : String) : Bool :=
@@ -841,7 +880,10 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
   -- variables; a render error is logged and the trigger skipped
   if !(← isEnabled j (match tvals with
       | some tv => .render tv (some false)
-      | none => .unsupported)) then return none
+      | none => .unsupported)) then
+    -- HA's schema checks a disabled trigger too: the exclusions of a state trigger
+    if (str? j "trigger").orElse (fun _ => str? j "platform") == some "state" then stateExclusive j
+    return none
   let platform := (str? j "trigger").orElse (fun _ => str? j "platform") |>.getD ""
   let id := (str? j "id").getD (toString idx)
   -- the trigger's own `variables` (`cv.SCRIPT_VARIABLES_SCHEMA`)
@@ -859,12 +901,7 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
       -- (`cv.match_all`) with one
       if !has j "attribute" then
         for k in keys do strOrStrListOrNone j k
-      -- `probatio.Exclusive(CONF_FROM, CONF_FROM)` / `Exclusive(CONF_NOT_FROM, CONF_FROM)`, and the
-      -- same for `to`: both keys of a pair present is refused, whatever their values
-      if has j "from" && has j "not_from" then
-        throw "two or more values in the same group of exclusion 'from' @ data[<from>]"
-      if has j "to" && has j "not_to" then
-        throw "two or more values in the same group of exclusion 'to' @ data[<to>]"
+      stateExclusive j
       attrKey j
       pure <| TriggerKind.state ids (stateMatch j "from" "not_from") (stateMatch j "to" "not_to")
         (keys.all fun k => !has j k) (str? j "attribute") (← forPeriod? j "for" (tnm ++ ["trigger"]))
@@ -873,6 +910,7 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
       let below ← bound? j "below"
       let above ← bound? j "above"
       if below.isNone && above.isNone then throw "numeric_state needs below or above"
+      attrKeyOrNull j
       pure <| TriggerKind.numericState (← entityIds j) below above (str? j "attribute")
         (← forPeriod? j "for" (tnm ++ ["trigger"])) (← valueTemplate? j (tnm ++ ["trigger"]))
     | "time" => do
@@ -890,7 +928,9 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
           match cvEntityDomain TIME_TRIGGER_DOMAINS s with
           | .ok e => pure (Sum.inr (e, (0 : Int)))
           | .error m => throw s!"invalid time trigger 'at: {s}' ({m})"
-      let items ← (ensureList ((field? j "at").getD .null)).mapM fun v => match v with
+      -- `probatio.Required(CONF_AT)`: the key must be there (`at: []` is an empty schedule)
+      let some atJ := field? j "at" | throw "required key not provided @ data['at']"
+      let items ← (ensureList atJ).mapM fun v => match v with
         | .str s =>
           if Template.isTemplateString s then do
             -- `render_complex(at_time, variables, limited=True)` when the
@@ -1100,7 +1140,7 @@ def decodeTrigger (idx : Nat) (j : Json) (tnm : List String := [])
             | .error e => throw s!"templated mqtt payload '{raw}' fails to render: {e}"
           -- a Python bytes literal would become `bytes`, which never equals a
           -- received (decoded) payload
-          if s.startsWith "b'" || s.startsWith "b\"" then
+          if isBytesLiteralStart s then
             throw s!"an mqtt payload that reads as a Python bytes literal is not supported by HALean: {s}"
           pure (some s)
       -- `value_template`: rendered with `value` / `value_json` only
@@ -1200,13 +1240,34 @@ def checkTarget (t : Json) : D Unit := do
       | v => throw s!"expected str for target {k}, got {v.compress}"
     else throw s!"extra keys not allowed in target: '{k}'"
 
+/-- What `cv.comp_entity_ids_or_uuids` does to the letters of a static `target.entity_id` text,
+as for the action's own `entity_id`: the ids (and `all` / `none`) are lower-cased. `checkTarget`
+has accepted the text; a template is left as it is (it is normalised when it is rendered,
+`normalizeTarget`), and so is every other value. -/
+def lowerTargetEntityId (t : Json) : Json :=
+  match field? t "entity_id" with
+  | some (.str s) => if Template.isTemplateString s then t else t.setObjVal! "entity_id" (.str s.toLower)
+  | _ => t
+
 partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Option Action) := do
   let enabled ← isEnabled j
   -- read before `enabled` is looked at: HA's schema checks a disabled action's
   -- `continue_on_error` (and a disabled `stop`'s `error`) too
   let coe ← cvBoolField j "continue_on_error"
   if !enabled then
-    if (str? j "stop").isSome then discard (cvBoolField j "error")
+    -- the checks HA's schema makes on a disabled node whose values would otherwise be read
+    -- wrongly: a `condition` action (no `continue_on_error`; a time condition's bounds), and a
+    -- `stop` (`error`, and `error: true` with `response_variable`)
+    if !(has j "action" || has j "service" || has j "service_template" || has j "delay") then
+      if has j "condition" then
+        if has j "continue_on_error" then
+          throw "extra keys not allowed @ data['continue_on_error']"
+        discard (decodeCondition j nm)
+      else if (str? j "stop").isSome then
+        let err ← cvBoolField j "error"
+        if err && has j "response_variable" then
+          throw "'response_variable' cannot be used with 'error: true'"
+    else if (str? j "stop").isSome then discard (cvBoolField j "error")
     return none
   let wrap (a : Action) : Option Action := some (if coe then .continueOnError a else a)
   let seq (k : String) : D (List Action) := do
@@ -1248,7 +1309,7 @@ partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Opt
     -- `target`: a mapping (templates inside) or one `dynamic_template`
     let target ← match field? j "target" with
       | none => pure (Complex.obj [])
-      | some t@(.obj _) => do checkTarget t; decodeComplex t nm
+      | some t@(.obj _) => do checkTarget t; decodeComplex (lowerTargetEntityId t) nm
       | some (.str t) =>
         if Template.isTemplateString t then Complex.tmpl <$> compileTemplate t nm
         else throw s!"target: template value does not contain a dynamic template"
@@ -1269,8 +1330,12 @@ partial def decodeAction (j : Json) (nm : List String := TEMPLATE_VARS) : D (Opt
       throw "extra keys not allowed @ data['continue_on_error']"
     return wrap (.condition (← decodeCondition j nm))
   if let some opts := field? j "choose" then
+    -- each option: `{Required(conditions): ..., Required(sequence): ...}`
     let options ← (ensureList opts).mapM fun o => do
-      pure ((← conds ((field? o "conditions").getD .null)), (← seqOf ((field? o "sequence").getD .null)))
+      let .obj _ := o | throw s!"expected a dictionary @ data['choose'], got {o.compress}"
+      let some cs := field? o "conditions" | throw "required key not provided @ data['choose'][0]['conditions']"
+      let some sq := field? o "sequence" | throw "required key not provided @ data['choose'][0]['sequence']"
+      pure ((← conds cs), (← seqOf sq))
     let dflt ← match field? j "default" with
       | none => pure none
       | some v => some <$> seqOf v
@@ -1417,10 +1482,26 @@ def checkMaxExceeded (j : Json) : D Unit :=
     else throw s!"max_exceeded {s} is not supported (only the default, warning)"
   | some v => throw s!"max_exceeded {v.compress} is not supported (only the default, warning)"
 
+/-- `mode` of an automation or a script (`vol.In(SCRIPT_MODE_CHOICES)`, default `single`):
+absent is `single`; a value that is not one of the four texts (`null`, `true`, `5`) is refused,
+never read as `single`. -/
+def modeOf (j : Json) : D Mode :=
+  match field? j "mode" with
+  | none | some (.str "single") => pure Mode.single
+  | some (.str "restart") => pure .restart
+  | some (.str "queued") => pure .queued
+  | some (.str "parallel") => pure .parallel
+  | some m => throw s!"value must be one of ['parallel', 'queued', 'restart', 'single'] for dictionary value @ data['mode'], got {m.compress}"
+
 /-- Decode one automation, the `listNo`-th in the configuration, whose
 entity id is `entityId` (see `automationEntityIds`). -/
 def decodeAutomation (j : Json) (listNo : Nat := 0) (entityId : Option String := none) :
     D Automation := do
+  -- an item of the automations list that is not a mapping (`null`, `7`) is no automation
+  let .obj _ := j | throw s!"expected a dictionary, got {j.compress}"
+  -- a blueprint automation has its triggers and actions in the blueprint, which HALean does
+  -- not read: it stays in HA
+  if has j "use_blueprint" then throw "blueprint automations are not supported"
   checkMaxExceeded j
   let id := (str? j "id").getD ""
   let alias := automationName j listNo
@@ -1464,14 +1545,7 @@ def decodeAutomation (j : Json) (listNo : Nat := 0) (entityId : Option String :=
   -- the actions also see the run's `context` (`Script.async_run` sets it after
   -- the variables are rendered and the conditions checked)
   let acts ← (ensureList (pick "actions" "action")).mapM (decodeAction · (nm ++ ["context"]))
-  -- `vol.In(SCRIPT_MODE_CHOICES)`: absent is `single`; a value that is not one of the four
-  -- texts (`null`, `true`, `5`) is refused, never read as `single`
-  let mode ← match field? j "mode" with
-    | none | some (.str "single") => pure Mode.single
-    | some (.str "restart") => pure .restart
-    | some (.str "queued") => pure .queued
-    | some (.str "parallel") => pure .parallel
-    | some m => throw s!"value must be one of ['parallel', 'queued', 'restart', 'single'] for dictionary value @ data['mode'], got {m.compress}"
+  let mode ← modeOf j
   let maxRuns ← match field? j "max" with
     | none => pure 10
     | some v => match maxRunsOf v with
@@ -1480,5 +1554,22 @@ def decodeAutomation (j : Json) (listNo : Nat := 0) (entityId : Option String :=
   return { id, alias, triggers := trigs.filterMap (fun x => x), conditions := conds,
            actions := acts.filterMap (fun x => x), mode, maxRuns,
            variables := mvars, triggerVars := tvals, entityId, uniqueId := str? j "id" }
+
+/-- An automation or a script that was not loaded. `index`: for an automation, its 0-based
+position in the `automations` list of the `init` (the number `decodeAutomation` gets as
+`listNo`); `none` for a script, whose `id` is its key. -/
+structure Rejected where
+  id : String
+  reason : String
+  index : Option Nat := none
+  deriving Repr, Inhabited, BEq, DecidableEq
+
+/-- The `unsupported` reply for a refusal: `kind` is `automation` (with `index`) or `script`. -/
+def Rejected.toJson (r : Rejected) : Json :=
+  match r.index with
+  | some i => Json.mkObj [("type", "unsupported"), ("kind", "automation"), ("index", (i : Json)),
+      ("id", r.id), ("reason", r.reason)]
+  | none => Json.mkObj [("type", "unsupported"), ("kind", "script"), ("id", r.id),
+      ("reason", r.reason)]
 
 end HALean.Automation

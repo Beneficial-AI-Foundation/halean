@@ -27,8 +27,9 @@ is not a number, NaN, is neither below nor above, as in Home Assistant.) The thr
 exactly these functions, with the arguments the service schema has validated (a `value` is always a
 number): on success they write the new entity, on an error they leave the entity unchanged, write
 nothing and raise the error to the caller; and a service call whose `entity_id` names one entity of
-the called domain, once the schema has accepted its data (`helpers_call_bridge`), runs that
-service's handler on it.
+the called domain and that names no device, area, floor or label (HALean refuses those targets as
+unsupported), once the schema has accepted its data (`helpers_call_bridge`), runs that service's
+handler on it.
 -/
 def _root_.HALeanSpec.input_number_stays_in_range : Prop :=
   (∀ {e e' : Entity} {v : Float} (h : setValue e v = .ok e'),
@@ -68,7 +69,8 @@ options, which are unchanged. After a successful `set_options` with a non-empty 
 option is one of the new options. Each service runs exactly the function of that name with the
 validated arguments (`select_last` runs the selection of the last option, and so on): on success it
 writes the new entity, on an error it leaves the entity unchanged and writes nothing; and a service
-call whose `entity_id` names one entity of the called domain, once the schema has accepted its data
+call whose `entity_id` names one entity of the called domain and that names no device, area, floor
+or label (HALean refuses those targets as unsupported), once the schema has accepted its data
 (`helpers_call_bridge`), runs that service's handler on it.
 -/
 def _root_.HALeanSpec.input_select_keeps_valid_option : Prop :=
@@ -103,27 +105,34 @@ end HALean.Helpers.InputSelect
 namespace HALean.Helpers.InputSelect
 open HALean.Core HALean.Template
 
--- Review 2: skipped (the review's added clauses, that config validation refuses an initial option
--- outside the options and that `Helpers.setup` only adds valid input_select entities, need the
--- result of the partial schema runner `Validator.run`, which the kernel cannot unfold; the review
--- itself leaves the setup clause as `sorry`, which is not allowed here).
 /--PRIMARY SPEC
 A selection helper created from settings with at least one option, and an initial option (if any)
 among them, starts with its current option among the options, whether or not a previous state is
-restored. Config validation refuses an initial option that is not among the options, so every
-accepted configuration meets the second condition. (That the schema refuses an empty option list,
+restored. Config validation, once the schema has accepted the settings, refuses an initial option
+that is not among the options and accepts the settings otherwise, so every accepted configuration
+meets the second condition. (That the schema refuses an empty option list,
 and that setup creates each helper this way, are tested, not proved.) Whenever the current option is
 among the options, the helper's state is that option (so it is `unknown` only when an option is
 itself named `unknown`); it never falls back to `unknown`.
 -/
 def _root_.HALeanSpec.input_select_create_valid : Prop :=
-  ((∀ (cfg : InputSelect.Config) (last : Option String) (hne : cfg.options ≠ []) (hi : ∀ i, cfg.initial = some i → i ∈ cfg.options),
+  (((∀ (cfg : InputSelect.Config) (last : Option String) (hne : cfg.options ≠ []) (hi : ∀ i, cfg.initial = some i → i ∈ cfg.options),
      (InputSelect.Entity.create cfg last).Valid)
    ∧ (∀ {e : Entity} (h : e.Valid),
      e.state = e.current))
   -- config validation: an accepted `initial` is one of the (de-duplicated) options
   ∧ (∀ (id : String) (v : Value) (cfg : InputSelect.Config) (w : Option String),
-      InputSelect.decode id v = .ok (cfg, w) → ∀ i, cfg.initial = some i → i ∈ cfg.options)
+      InputSelect.decode id v = .ok (cfg, w) → ∀ i, cfg.initial = some i → i ∈ cfg.options))
+  -- config validation refuses an initial option outside the options, and accepts the rest
+  ∧ (∀ (id : String) (v : Value) (kvs : List (String × Value)), runDict InputSelect.fields v = .ok kvs →
+      ((∃ r, InputSelect.decode id v = .ok r) ↔ ∀ i, lkStr kvs "initial" = some i → i ∈ strList (lk kvs "options")))
+
+/--PRIMARY SPEC
+An input_select whose settings give an initial option starts on that option, whether or not a
+previous state is restored.
+-/
+def _root_.HALeanSpec.input_select_starts_at_initial : Prop :=
+  ∀ (cfg : Config) (last : Option String) (i : String), cfg.initial = some i → (Entity.create cfg last).current = i
 
 end HALean.Helpers.InputSelect
 
@@ -138,8 +147,9 @@ is within the bounds, and leaves the settings unchanged. (A new counter may star
 bounds, as in Home Assistant.) The services run exactly these functions, with the arguments the
 service schema has validated (a `value` is always a whole number), and write the result; an error
 from `set_value` leaves the counter unchanged; and a service call whose `entity_id` names one entity
-of the called domain, once the schema has accepted its data (`helpers_call_bridge`), runs that
-service's handler on it.
+of the called domain and that names no device, area, floor or label (HALean refuses those targets as
+unsupported), once the schema has accepted its data (`helpers_call_bridge`), runs that service's
+handler on it.
 -/
 def _root_.HALeanSpec.counter_stays_in_bounds : Prop :=
   (∀ (e : Entity) (hc : e.cfg.Consistent),
@@ -177,8 +187,9 @@ as it is, with no event and no write) and for the callback that runs when the ti
 (`_async_finished`), and the timer's own settings do not change. The timer invariant (an idle timer
 is at rest, and a scheduled callback belongs to an active timer with an end time) is established by
 creating a timer and kept by every service and by the callback; a timer at rest never has its
-callback due. A service call whose `entity_id` names one entity of the called domain, once the
-schema has accepted its data (`helpers_call_bridge`), runs that service's handler on it.
+callback due. A service call whose `entity_id` names one entity of the called domain and that names
+no device, area, floor or label (HALean refuses those targets as unsupported), once the schema has
+accepted its data (`helpers_call_bridge`), runs that service's handler on it.
 -/
 def _root_.HALeanSpec.timer_idle_after_cancel : Prop :=
   (∀ (e : Entity), HALeanSpec.TimerAtRest (toIdle e) ∧ (toIdle e).cfg = e.cfg)
@@ -205,27 +216,42 @@ open HALean.Core HALean.Template
 
 /--PRIMARY SPEC
 A helper service call leaves every entity of another domain unchanged, with one exception: a timer
-of another domain that is due finishes, exactly as its scheduled callback finishes it (a call that
-passes validation ends with a clock tick). In particular `entity_id: all` does not reach entities of
-other domains.
+of another domain that is due finishes, exactly as its scheduled callback finishes it (a call to a
+service of a domain that is set up, that passes validation and that HALean does not report as
+unsupported, ends with a clock tick, and on that call such a timer does finish). In particular
+`entity_id: all` does not reach entities of other domains.
 -/
 def _root_.HALeanSpec.helpers_call_stays_in_domain : Prop :=
-  ∀ (h h' : Helpers) (d s : String) (data : List (String × Value)) (now : Int)
+  (∀ (h h' : Helpers) (d s : String) (data : List (String × Value)) (now : Int)
     (outs : List Out) (err : Option HALean.Helpers.PyErr),
     h.call d s data now = .ok h' outs err →
     ∀ (i : Nat) (x : Ent), h.entities[i]? = some x → x.domain ≠ d.toLower →
       h'.entities[i]? = some x ∨
-      ∃ t, x = .timer t ∧ t.due now = true ∧ h'.entities[i]? = some (.timer (Timer.finished.exec t).1)
+      ∃ t, x = .timer t ∧ t.due now = true ∧ h'.entities[i]? = some (.timer (Timer.finished.exec t).1))
+  -- on a validated call that is not reported as unsupported, a due timer of another domain finishes
+  ∧ (∀ (h h' : Helpers) (d s n : String) (data : List (String × Value)) (now : Int)
+    (fields : List Field) (validated : List (String × Value)) (outs : List Out)
+    (err : Option HALean.Helpers.PyErr) (i : Nat) (t : Timer.Entity),
+    h.loaded.contains d.toLower = true →
+    (servicesOf d.toLower).find? (·.1 == s.toLower) = some (n, fields) →
+    validateEntityCall fields data = .ok validated →
+    h.call d s data now = .ok h' outs err →
+    h.entities[i]? = some (.timer t) → Timer.DOMAIN ≠ d.toLower → t.due now = true →
+    h'.entities[i]? = some (.timer (Timer.finished.exec t).1))
 
 /--PRIMARY SPEC
 An in-range input_number `set_value` stores exactly the value; input_select `select_option` selects
-the requested option and `select_first`/`select_last` the first/last one; away from its bounds a
-counter's `increment`/`decrement` move by the step and `reset` restores `initial`, and a `set_value`
-off the step is refused; input_boolean services keep the settings; without `initial` an input_select
-keeps a restored option that is still valid (this clause is about creating the entity,
-`Entity.create`). Each of these services runs exactly that function and writes the result, and a
-service call whose `entity_id` names one entity of the called domain, once the schema has accepted
-its data (`helpers_call_bridge`), runs that service's handler on it.
+the requested option when it is one of the options, and `select_first`/`select_last` select the
+first/last of the (non-empty) options; when the new value fits every bound that is set, a counter's
+`increment`/`decrement` move by the step, and `reset` restores `initial` when `initial` fits them; a
+counter `set_value` that is not a multiple of the step is refused; input_boolean services keep the
+settings; without `initial` an input_select keeps a restored option that is still valid (this clause
+is about creating the entity, `Entity.create`). Each of these services runs exactly that function,
+with the arguments the service schema has validated (a `value` is a number for input_number and a
+whole number for counter, an `option` is text), and writes the result when it succeeds and nothing
+when it fails; and a service call whose `entity_id` names one entity of the called domain and that
+names no device, area, floor or label (HALean refuses those targets as unsupported), once the schema
+has accepted its data (`helpers_call_bridge`), runs that service's handler on it.
 -/
 def _root_.HALeanSpec.helper_service_effects : Prop :=
   ((∀ (e : InputNumber.Entity) (v : Float), ¬ (v < e.cfg.min) → ¬ (v > e.cfg.max) →
@@ -299,8 +325,10 @@ open HALean.Core HALean.Template
 For an on/off helper (`input_boolean`): toggling twice gives back the same helper, and toggling
 always changes its state; turning it on (or off) twice is the same as once, and afterwards its
 state is `on` (or `off`). The `toggle`, `turn_on` and `turn_off` services run exactly these
-functions and write the new state, and a service call that targets one helper entity
-(`helpers_call_bridge`) runs that service's handler on it.
+functions and write the new state, and a service call whose `entity_id` names one entity of the
+called domain and that names no device, area, floor or label (HALean refuses those targets as
+unsupported), once the schema has accepted its data (`helpers_call_bridge`), runs that service's
+handler on it.
 -/
 def _root_.HALeanSpec.input_boolean_services : Prop :=
   (∀ (e : Entity),
@@ -331,9 +359,24 @@ open HALean.Core HALean.Template
 /--PRIMARY SPEC
 When a helper service is called with `entity_id: all`, the entities it runs on are only the ones
 of the called domain: no index it selects holds the empty id, which stands for an entity of another
-domain.
+domain. Such a call (`Helpers.call`), once the schema has accepted its data, leaves every entity it
+does not select unchanged, except that a timer that is due may finish, exactly as its scheduled
+callback finishes it. (That the call runs the handler on each entity it selects, once, is tested,
+not proved.)
 -/
 def _root_.HALeanSpec.selectTargets_all_in_domain : Prop :=
-  ∀ (ids : List String) (i : Nat), i ∈ selectTargets ids .all → ids[i]? ≠ some ""
+  (∀ (ids : List String) (i : Nat), i ∈ selectTargets ids .all → ids[i]? ≠ some "")
+  -- at `Helpers.call`: a validated `entity_id: all` call does not touch an entity it does not select
+  ∧ (∀ (h h' : Helpers) (d s n : String) (data : List (String × Value)) (now : Int)
+    (fields : List Field) (validated : List (String × Value)) (outs : List Out)
+    (err : Option HALean.Helpers.PyErr),
+    (servicesOf d.toLower).find? (·.1 == s.toLower) = some (n, fields) →
+    validateEntityCall fields data = .ok validated →
+    targetOf validated = .ok .all →
+    h.call d s data now = .ok h' outs err →
+    ∀ (i : Nat) (x : Ent), h.entities[i]? = some x →
+      i ∉ selectTargets (h.entities.map fun e => if e.domain == d.toLower then e.entityId else "") .all →
+      h'.entities[i]? = some x ∨
+        ∃ t, x = .timer t ∧ t.due now = true ∧ h'.entities[i]? = some (.timer (Timer.finished.exec t).1))
 
 end HALean.Helpers

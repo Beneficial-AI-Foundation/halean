@@ -15,7 +15,8 @@
 - Each category folder has a README saying what is proved and what is not (open obligations).
 - specs.csv at the repository root lists every PRIMARY spec (Folder, Topic, plain-language
   description, Lean name), ordered Security, Privacy, Stability, Correctness. The docstrings and
-  specs.csv say the same thing. Regenerate it whenever specs change.
+  specs.csv say the same thing. Regenerate it whenever specs change
+  (`python3 SRC/TOOLS/gen_specs_csv.py`).
 - Never weaken a statement to make it provable; never describe a guarantee as proved without a
   checked proof; no sorry/admit; only the axioms propext, Classical.choice, Quot.sound.
 - veriapps-build.toml builds offline from pinned [[source]] files only; no URLs, no downloads.

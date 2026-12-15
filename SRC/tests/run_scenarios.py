@@ -25,7 +25,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bridge"))
-from protocol import protocol_automations, webhook_input  # noqa: E402
+from protocol import is_placeholder_refusal, protocol_automations, webhook_input  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "LEAN" / ".lake" / "build" / "bin" / "halean-automation"
@@ -44,26 +44,44 @@ def state(eid: str, st: str, attrs: dict | None = None, changed: int = T0) -> di
     return {"entity_id": eid, "state": st, "attributes": attrs or {}, "last_changed": changed}
 
 
+class EngineReplyError(Exception):
+    """The engine did not answer every input with one batch of commands."""
+
+
 def engine_outputs(sc: dict) -> list[list[dict]]:
     """Run a parsed scenario through the engine; one command list per input
     (index 0 is init, then one per step)."""
     lines, _, _ = build(sc)
     proc = subprocess.run([str(ENGINE)], input="\n".join(json.dumps(l) for l in lines) + "\n",
                           capture_output=True, text=True, check=True)
-    outs = [json.loads(l).get("cmds", []) for l in proc.stdout.splitlines()]
+    # exactly one `batch` per input: a silent engine, an `error` reply, a
+    # missing or an extra reply is a failure, never an empty command list
+    replies = [json.loads(l) for l in proc.stdout.splitlines()]
+    if len(replies) != len(lines):
+        raise EngineReplyError(f"{len(lines)} inputs but {len(replies)} replies from the engine")
+    for i, r in enumerate(replies):
+        if not isinstance(r, dict) or r.get("type") != "batch" or not isinstance(r.get("cmds"), list):
+            raise EngineReplyError(f"reply {i} ({'init' if i == 0 else f'step {i}'}) is not a batch "
+                                   f"of commands: {json.dumps(r)[:300]}")
+    outs = [r["cmds"] for r in replies]
     # automations the bridge could not send as JSON (`protocol_automations`):
     # reported with the init, like the ones the engine refuses
     not_sent: list = []
     protocol_automations(sc["automations"], not_sent)
     if outs:
-        outs[0] = [{"type": "unsupported", "id": i, "reason": why} for i, why in not_sent] + outs[0]
+        # the engine's own refusals of the placeholders sent in their place are dropped
+        outs[0] = [{"type": "unsupported", "id": i, "reason": why} for i, why in not_sent] + [
+            c for c in outs[0] if not is_placeholder_refusal(c)]
     return outs
 
 
 def run(path: Path) -> list[str]:
     sc = yaml.safe_load(path.read_text())
     _, expects, logs = build(sc)
-    outs = [{"cmds": c} for c in engine_outputs(sc)]
+    try:
+        outs = [{"cmds": c} for c in engine_outputs(sc)]
+    except (EngineReplyError, subprocess.CalledProcessError) as err:
+        return [f"  {err}"]
     return compare(sc, expects, logs, outs)
 
 
@@ -106,6 +124,8 @@ def build(sc: dict) -> tuple[list[dict], list, list[bool]]:
 
 def compare(sc: dict, expects: list, logs: list[bool], outs: list[dict]) -> list[str]:
     failures = []
+    if len(outs) != len(expects):
+        return [f"  {len(expects)} inputs but {len(outs)} replies"]
     for i, (want, out, keep_logs) in enumerate(zip(expects, outs, logs)):
         got = [c for c in out.get("cmds", [])
                if keep_logs or c["type"] not in ("log",)]

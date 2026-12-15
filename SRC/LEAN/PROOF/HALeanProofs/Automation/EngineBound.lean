@@ -578,24 +578,50 @@ theorem bind_ok_inv {α β : Type} (x : Except String α) (f : α → Except Str
     (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
   cases x <;> simp_all [bind, Except.bind]
 
+/-- What `decodeAutomation` accepts: a mapping that is no blueprint automation, whose `mode` is
+read by `modeOf` and whose `max` by `maxRunsOf` (10 when absent). -/
+theorem decodeAutomation_inv (j : Json) (n : Nat) (eid : Option String) (x : Automation)
+    (h : decodeAutomation j n eid = .ok x) :
+    (∃ kvs, j = .obj kvs) ∧ has j "use_blueprint" = false ∧ modeOf j = .ok x.mode ∧
+    ((field? j "max" = none ∧ x.maxRuns = 10) ∨
+      ∃ v, field? j "max" = some v ∧ maxRunsOf v = .ok x.maxRuns) := by
+  delta decodeAutomation at h
+  dsimp only at h
+  split at h
+  · rename_i kvs
+    split at h
+    · cases h
+    · rename_i hbp
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h
+      obtain ⟨md, hmd, h⟩ := bind_ok_inv _ _ _ h
+      refine ⟨⟨kvs, rfl⟩, by simpa using hbp, ?_⟩
+      split at h
+      · rename_i hf
+        simp only [bind, pure, Except.bind, Except.pure, Except.ok.injEq] at h
+        subst h
+        exact ⟨hmd, .inl ⟨hf, rfl⟩⟩
+      · rename_i v hf
+        split at h
+        · rename_i m hm
+          simp only [bind, pure, Except.bind, Except.pure, Except.ok.injEq] at h
+          subst h
+          exact ⟨hmd, .inr ⟨v, hf, hm⟩⟩
+        · simp [bind, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw, Except.bind] at h
+  · cases h
+
 /-- A decoded automation has `max ≥ 2` (HA's `Coerce(int), Range(min=2)`, or the default 10). -/
 theorem decodeAutomation_max (j : Json) (n : Nat) (eid : Option String) (x : Automation)
     (h : decodeAutomation j n eid = .ok x) : 2 ≤ x.maxRuns := by
-  delta decodeAutomation at h
-  dsimp only at h
-  repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h)
-  split at h <;> (try (repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h))) <;>
-  first
-  | (exfalso; simp [throw, throwThe, MonadExcept.throw, Except.bind, bind] at *; done)
-  | (split at h
-     · simp [bind, pure, Except.bind, Except.pure] at h
-       subst h; simp
-     · split at h
-       · rename_i n hn
-         simp [bind, pure, Except.bind, Except.pure] at h
-         subst h; simp
-         exact maxRunsOf_ge _ _ hn
-       · simp [bind, throw, throwThe, MonadExcept.throw, Except.bind] at h)
+  rcases (decodeAutomation_inv j n eid x h).2.2.2 with ⟨-, h10⟩ | ⟨v, -, hv⟩
+  · omega
+  · exact maxRunsOf_ge _ _ hv
 
 /-- `max` is accepted exactly as a whole number of at least 2 (`Coerce(int), Range(min=2)`). -/
 theorem maxRunsOf_ok_iff (v : Json) (n : Nat) :
@@ -616,42 +642,47 @@ theorem decodeAutomation_maxRuns (j : Json) (n : Nat) (eid : Option String) (x :
     (field? j "max" = none → x.maxRuns = 10) ∧
     (∀ v, field? j "max" = some v →
       ∃ i : Int, pyIntOfJson? v = some i ∧ 2 ≤ i ∧ x.maxRuns = i.toNat) := by
-  delta decodeAutomation at h
-  dsimp only at h
-  repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h)
-  split at h <;> (try (repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h))) <;>
-  first
-  | (exfalso; simp [throw, throwThe, MonadExcept.throw, Except.bind, bind] at *; done)
-  | (split at h
-     · rename_i hf
-       simp [bind, pure, Except.bind, Except.pure] at h
-       subst h
-       refine ⟨fun _ => rfl, ?_⟩
-       intro v hv
-       rw [hf] at hv
-       exact absurd hv (by simp)
-     · rename_i v hf
-       split at h
-       · rename_i n hn
-         simp [bind, pure, Except.bind, Except.pure] at h
-         subst h
-         refine ⟨?_, ?_⟩
-         · intro h0
-           rw [hf] at h0
-           exact absurd h0 (by simp)
-         intro v' hv
-         rw [hf] at hv
-         obtain rfl : v = v' := by simpa using hv
-         exact (maxRunsOf_ok_iff _ _).mp hn
-       · simp [bind, throw, throwThe, MonadExcept.throw, Except.bind] at h)
+  rcases (decodeAutomation_inv j n eid x h).2.2.2 with ⟨hf, h10⟩ | ⟨v, hf, hv⟩
+  · exact ⟨fun _ => h10, fun v hv => by rw [hf] at hv; cases hv⟩
+  · refine ⟨fun h0 => (by rw [hf] at h0; cases h0), fun v' hv' => ?_⟩
+    rw [hf] at hv'
+    cases hv'
+    exact (maxRunsOf_ok_iff _ _).mp hv
+
+/-- `modeOf` reads the four mode texts, `single` when the key is absent, and refuses any
+other value (`HALeanSpec.ModeOf`). -/
+theorem modeOf_ok_iff (j : Json) (m : Mode) :
+    modeOf j = .ok m ↔ HALeanSpec.ModeOf (field? j "mode") = some m := by
+  unfold modeOf HALeanSpec.ModeOf
+  split <;> simp [pure, Except.pure, throw, throwThe, MonadExceptOf.throw] <;> simp_all
+
+/-- A decoded automation has the mode its `mode` value names: `single` when the key is absent,
+one of the four texts otherwise (any other value is refused). -/
+theorem decodeAutomation_mode (j : Json) (n : Nat) (eid : Option String) (x : Automation)
+    (h : decodeAutomation j n eid = .ok x) :
+    HALeanSpec.ModeOf (field? j "mode") = some x.mode :=
+  (modeOf_ok_iff j x.mode).mp (decodeAutomation_inv j n eid x h).2.2.1
+
+/-- An item that is not a mapping, and a blueprint automation, are refused. -/
+theorem decodeAutomation_refuses (j : Json) (n : Nat) (eid : Option String)
+    (h : (∀ kvs, j ≠ .obj kvs) ∨ has j "use_blueprint" = true) :
+    ∃ m, decodeAutomation j n eid = .error m := by
+  cases hd : decodeAutomation j n eid with
+  | error m => exact ⟨m, rfl⟩
+  | ok x =>
+    obtain ⟨⟨kvs, hk⟩, hb, -⟩ := decodeAutomation_inv j n eid x hd
+    rcases h with h | h
+    · exact absurd hk (h kvs)
+    · rw [hb] at h; cases h
+
 theorem init_loop (eids : List (Option String)) (l : List (Json × Nat))
-    (b : List Automation × List (String × String)) (hb : ∀ a ∈ b.1, 2 ≤ a.maxRuns)
-    (s : List Automation × List (String × String))
-    (h : (forIn l b fun (x : Json × Nat) (__s : List Automation × List (String × String)) =>
+    (b : List Automation × List Rejected) (hb : ∀ a ∈ b.1, 2 ≤ a.maxRuns)
+    (s : List Automation × List Rejected)
+    (h : (forIn l b fun (x : Json × Nat) (__s : List Automation × List Rejected) =>
         (match decodeAutomation x.fst x.snd (eids.getD x.snd none) with
           | Except.ok x => pure (ForInStep.yield (__s.fst ++ [x], __s.snd))
-          | Except.error why => pure (ForInStep.yield (__s.fst, __s.snd ++ [((str? x.fst "id").getD "?", why)])) :
-          Except String (ForInStep (List Automation × List (String × String))))) = .ok s) :
+          | Except.error why => pure (ForInStep.yield (__s.fst, __s.snd ++ [{ id := (str? x.fst "id").getD "?", reason := why, index := some x.snd }])) :
+          Except String (ForInStep (List Automation × List Rejected)))) = .ok s) :
     ∀ a ∈ s.1, 2 ≤ a.maxRuns := by
   induction l generalizing b with
   | nil =>
@@ -673,7 +704,7 @@ theorem init_loop (eids : List (Option String)) (l : List (Json × Nat))
       refine ih _ ?_ h
       exact hb
 
-theorem decodeInput_ok (j : Json) (i : Input) (r : List (String × String))
+theorem decodeInput_ok (j : Json) (i : Input) (r : List Rejected)
     (h : decodeInput j = .ok (i, r)) : i.ok := by
   delta decodeInput at h
   dsimp only at h

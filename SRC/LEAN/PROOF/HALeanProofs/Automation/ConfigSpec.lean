@@ -200,19 +200,42 @@ theorem weekday?_none_iff (j : Json) : weekday? j = .ok none ↔ field? j "weekd
   unfold weekday?
   cases hf : field? j "weekday" with
   | none => simp [pure, Except.pure]
-  | some v => cases hs : strList v <;> simp [hs, Functor.map, Except.map]
+  | some v =>
+    cases hs : strList v with
+    | error e => simp [hs, throw, throwThe, MonadExceptOf.throw]
+    | ok xs =>
+      by_cases hw : xs.all WEEKDAYS.contains = true
+      · simp only [hs, hw, ite_true]; simp [pure, Except.pure]
+      · simp only [hs, hw, Bool.false_eq_true, ite_false]; simp [throw, throwThe, MonadExceptOf.throw]
 
-/-- A `weekday` key gives exactly its strings. -/
+/-- A `weekday` key gives exactly its strings, each one of the seven spellings of `WEEKDAYS`
+(`cv.weekdays`); any other entry is refused. -/
 theorem weekday?_some_iff (j : Json) (xs : List String) :
     weekday? j = .ok (some xs) ↔
-      ∃ v, field? j "weekday" = some v ∧ ensureList v = xs.map Json.str := by
+      ∃ v, field? j "weekday" = some v ∧ ensureList v = xs.map Json.str ∧ ∀ x ∈ xs, x ∈ WEEKDAYS := by
   unfold weekday?
   cases hf : field? j "weekday" with
   | none => simp [pure, Except.pure]
   | some v =>
     simp only [Option.some.injEq, exists_eq_left']
     rw [← strList_ok_iff]
-    cases hs : strList v <;> simp [hs, Functor.map, Except.map]
+    cases hs : strList v with
+    | error e => simp [throw, throwThe, MonadExceptOf.throw]
+    | ok ys =>
+      by_cases hw : ys.all WEEKDAYS.contains = true
+      · simp only [hw, ite_true, pure, Except.pure, Except.ok.injEq, Option.some.injEq]
+        constructor
+        · rintro rfl
+          exact ⟨rfl, fun x hx => by simpa using List.all_eq_true.mp hw x hx⟩
+        · exact fun h => h.1
+      · simp only [hw, Bool.false_eq_true, ite_false, throw, throwThe, MonadExceptOf.throw,
+          reduceCtorEq, false_iff, not_and, Except.ok.injEq]
+        rintro rfl hall
+        exact hw (List.all_eq_true.mpr fun x hx => by simpa using hall x hx)
+
+/-- The seven spellings. -/
+theorem WEEKDAYS_eq : WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] := rfl
+
 
 /-! ### `isEnabled`, `continueOnTimeout?`, `responseVariable?`, `noTemplate` -/
 
@@ -511,15 +534,15 @@ theorem timeBound?_fixed_iff (j : Json) (k : String) (us : Nat) :
     | some sec =>
       simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq, TimeBound.fixed.injEq]
       constructor
-      · intro h; exact ⟨s, sec, rfl, (Template.parseTimeSeconds_iff s sec).mp hp, h.symm⟩
+      · intro h; exact ⟨s, sec, rfl, (Template.parseTimeSeconds_spec s sec).mp hp, h.symm⟩
       · rintro ⟨s', sec', rfl, h1, h2⟩
-        have := (Template.parseTimeSeconds_iff s sec').mpr h1
+        have := (Template.parseTimeSeconds_spec s sec').mpr h1
         rw [hp] at this; injection this with this
         rw [h2, this]
     | none =>
       have hno : ∀ sec, ¬ Template.ParseTimeSpec s sec := by
         intro sec h
-        have := (Template.parseTimeSeconds_iff s sec).mpr h
+        have := (Template.parseTimeSeconds_spec s sec).mpr h
         rw [hp] at this; cases this
       constructor
       · intro h
@@ -574,9 +597,11 @@ theorem entity_bounds_checked :
         ∃ s, str? j k = some s ∧ Template.parseTimeSeconds s = none ∧
           cvEntityDomain TIME_BOUND_DOMAINS s = .ok e)
     ∧ (∀ (j : Json) (k : String), bound? j k = .ok none ↔ field? j k = none)
+    ∧ (∀ (j : Json) (k : String), field? j k = some .null → ∃ m, bound? j k = .error m)
     ∧ NUMERIC_BOUND_DOMAINS = ["input_number", "number", "sensor", "zone"]
     ∧ TIME_BOUND_DOMAINS = ["input_datetime", "time", "sensor"] :=
-  ⟨cvEntityDomain_ok_iff, bound?_entity_iff, timeBound?_entity_iff, bound?_none_iff, rfl, rfl⟩
+  ⟨cvEntityDomain_ok_iff, bound?_entity_iff, timeBound?_entity_iff, bound?_none_iff, bound?_null,
+    rfl, rfl⟩
 
 /-! ### `compileTemplate`, `valueTemplate?` -/
 
@@ -750,9 +775,34 @@ theorem stateMatch_none (j : Json) (pos neg : String) (hp : ¬ Given j pos) (hn 
 /-- A trigger with `enabled: false` is dropped, whatever else it says. -/
 theorem decodeTrigger_disabled (idx : Nat) (j : Json) (tnm : List String)
     (tvals : Option (List (String × Json))) (h : field? j "enabled" = some (.bool false)) :
-    decodeTrigger idx j tnm tvals = .ok none := by
+    decodeTrigger idx j tnm tvals =
+      (if ((str? j "trigger").orElse fun _ => str? j "platform") == some "state"
+        then stateExclusive j else pure ()) >>= fun _ => pure none := by
   unfold decodeTrigger
   simp only [isEnabled_bool j _ false h, bind, Except.bind, pure, Except.pure, Bool.not_false, ite_true]
+  split <;> rfl
+
+/-- A disabled trigger that is not a state trigger is dropped, whatever else it says. -/
+theorem decodeTrigger_disabled_other (idx : Nat) (j : Json) (tnm : List String)
+    (tvals : Option (List (String × Json))) (h : field? j "enabled" = some (.bool false))
+    (hp : ((str? j "trigger").orElse fun _ => str? j "platform") ≠ some "state") :
+    decodeTrigger idx j tnm tvals = .ok none := by
+  rw [decodeTrigger_disabled idx j tnm tvals h]
+  have : (((str? j "trigger").orElse fun _ => str? j "platform") == some "state") = false := by
+    simpa using hp
+  simp only [this, Bool.false_eq_true, ite_false]
+  rfl
+
+/-- A disabled state trigger is still refused when both keys of an exclusion pair are present
+(`from` with `not_from`, or `to` with `not_to`), as HA's schema refuses it; otherwise it is
+dropped. -/
+theorem stateExclusive_ok_iff (j : Json) :
+    stateExclusive j = .ok () ↔
+      ¬ (has j "from" = true ∧ has j "not_from" = true) ∧ ¬ (has j "to" = true ∧ has j "not_to" = true) := by
+  unfold stateExclusive
+  cases h1 : has j "from" <;> cases h2 : has j "not_from" <;> cases h3 : has j "to" <;>
+    cases h4 : has j "not_to" <;>
+    simp [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- An `enabled` HALean cannot decide (a template in a `wait_for_trigger`)
 is rejected rather than guessed. -/

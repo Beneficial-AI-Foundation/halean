@@ -25,6 +25,12 @@ jobs:
         run: |
           uv run SRC/tests/run_scenarios.py
           uv run SRC/tests/run_script_scenarios.py
+      - name: Bridge against a fake Home Assistant (end to end, start-up and closed connections)
+        run: |
+          uv run SRC/tests/bridge_e2e.py
+          uv run SRC/tests/bridge_startup.py
+      - name: specs.csv is what the PRIMARY spec docstrings say
+        run: python3 SRC/TOOLS/gen_specs_csv.py && git diff --exit-code specs.csv
       - name: Differential tests against the pinned Home Assistant release
         # in-process HA from pytest-homeassistant-custom-component (pinned in
         # tests/differential/run.py), against every executable built above

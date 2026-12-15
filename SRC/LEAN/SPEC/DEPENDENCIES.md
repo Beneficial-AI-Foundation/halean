@@ -9,7 +9,7 @@ are the ones no other spec's proof uses; SECONDARY specs are used by another spe
 | `admit_bounded` | PRIMARY | - | - |
 | `admit_exact` | PRIMARY | - | - |
 | `asyncCall_validates` | SECONDARY | - | `schema_coerce_int_gives_int`, `schema_in_not_in_exact`, `schema_port_range`, `schema_range_enforced` |
-| `asyncSet_bridge` | SECONDARY | - | `domain_entity_ids_exact`, `entity_ids_set_and_removed`, `force_changes`, `set_frame`, `set_same_only_reports`, `set_same_state_keeps_last_changed`, `set_then_get` |
+| `asyncSet_bridge` | SECONDARY | - | `domain_entity_ids_exact`, `entity_ids_set_and_removed`, `force_changes`, `set_fires_its_event`, `set_frame`, `set_same_only_reports`, `set_same_state_keeps_last_changed`, `set_then_get` |
 | `automation_conditions_exact` | PRIMARY | `condition_and_true_exact` | - |
 | `blockTillDone_no_tasks` | PRIMARY | `hass_keeps_ready_queue` | - |
 | `blockTillDone_returns_idle` | PRIMARY | - | - |
@@ -52,10 +52,11 @@ are the ones no other spec's proof uses; SECONDARY specs are used by another spe
 | `input_number_stays_in_range` | PRIMARY | `helpers_call_bridge` | - |
 | `input_select_create_valid` | PRIMARY | - | - |
 | `input_select_keeps_valid_option` | PRIMARY | `helpers_call_bridge` | - |
+| `input_select_starts_at_initial` | PRIMARY | - | - |
 | `isTemplateString_iff` | PRIMARY | - | - |
 | `once_at_most_once` | PRIMARY | `reachable_wf` | - |
 | `once_leaves_table` | PRIMARY | - | - |
-| `parseIntChars_iff` | SECONDARY | - | `coerce_int_value`, `parseTimeSeconds_iff`, `schema_port_range` |
+| `parseIntChars_iff` | SECONDARY | - | `coerce_int_value`, `parseTimeSeconds_iff`, `schema_port_range`, `timeBound_refuses_nonstring` |
 | `parseTimeSeconds_iff` | PRIMARY | `parseIntChars_iff` | - |
 | `queued_waits` | PRIMARY | - | - |
 | `reachable_wf` | SECONDARY | - | `once_at_most_once`, `unsub_gone_reachable` |
@@ -82,6 +83,7 @@ are the ones no other spec's proof uses; SECONDARY specs are used by another spe
 | `service_removed` | PRIMARY | - | - |
 | `service_return_response_rules` | PRIMARY | - | - |
 | `set_delivers_first` | PRIMARY | `dispatchLoop_deliveries` | - |
+| `set_fires_its_event` | PRIMARY | `asyncSet_bridge` | - |
 | `set_frame` | PRIMARY | `asyncSet_bridge` | - |
 | `set_same_only_reports` | PRIMARY | `asyncSet_bridge` | - |
 | `set_same_state_keeps_last_changed` | PRIMARY | `asyncSet_bridge` | - |
@@ -93,7 +95,7 @@ are the ones no other spec's proof uses; SECONDARY specs are used by another spe
 | `splitEntityId_some` | PRIMARY | - | - |
 | `state_match_from_to` | PRIMARY | - | - |
 | `templateCond_static` | PRIMARY | `render_static` | - |
-| `timeBound_refuses_nonstring` | PRIMARY | - | - |
+| `timeBound_refuses_nonstring` | PRIMARY | `parseIntChars_iff` | - |
 | `timer_idle_after_cancel` | PRIMARY | `helpers_call_bridge` | - |
 | `unsub_gone` | PRIMARY | `gone_silent` | - |
 | `unsub_gone_reachable` | SECONDARY | `reachable_wf`, `unsub_gone_wf` | `unsub_silent` |
