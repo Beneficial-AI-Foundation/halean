@@ -172,7 +172,9 @@ def decodeScript (key : String) (j : Json) (extraNames : List String := []) :
       | none => throw s!"expected int for dictionary value @ data['max'], got {v.compress}"
   if let some me := field? j "max_exceeded" then
     let s ← cvString "max_exceeded" me
-    if !MAX_EXCEEDED_CHOICES.contains s.toUpper then throw s!"invalid max_exceeded {s}"
+    -- the engine always logs a refused run at `warning`, HA's default: any other level, and
+    -- `silent`, is outside the supported subset (as for automations, `checkMaxExceeded`)
+    if !(s.toUpper == "WARNING") then throw s!"max_exceeded {s} is not supported (only the default, warning)"
   let fields ← match field? j "fields" with
     | none => pure []
     | some f => decodeFields f

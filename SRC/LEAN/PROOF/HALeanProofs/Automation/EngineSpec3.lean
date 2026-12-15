@@ -887,6 +887,13 @@ theorem admit_exact :
   · simp [h]
   · cases mode <;> simp [h] <;> by_cases hm : n = m <;> simp [hm]
 
+/-- In `restart` mode the decision is "start" only when no run exists (with runs it is "restart"). -/
+theorem admit_restart_start (m n : Nat) (h : admit .restart m n = .start) : n = 0 := by
+  unfold admit at h
+  by_cases h0 : n = 0
+  · exact h0
+  · simp [h0] at h
+
 /-- The admission decision never takes the run count above `max` (any mode, given
 `1 ≤ max` and at most `max` runs). -/
 theorem admit_bounded_all (mode : Mode) (m n : Nat) (hm : 1 ≤ m) (hn : n ≤ m)

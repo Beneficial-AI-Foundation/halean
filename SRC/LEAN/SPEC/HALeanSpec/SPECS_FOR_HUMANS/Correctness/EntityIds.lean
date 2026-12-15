@@ -17,11 +17,6 @@ import SPEC.HALeanSpec.Definitions.Text
 
 namespace HALean.Core
 
-
-end HALean.Core
-
-namespace HALean.Core
-
 /--PRIMARY SPEC
 A domain (such as `light`) passes HALean's `valid_domain` check exactly when it matches Home
 Assistant's pattern with `\d` read as the ASCII digits: non-empty, made of lower-case letters a-z,
@@ -54,11 +49,41 @@ end HALean.Core
 namespace HALean.Automation
 
 /--PRIMARY SPEC
-An entity id written in an automation's config is accepted exactly when it is ASCII and its
-lower-cased form is a valid entity id; the accepted value is that lower-cased form.
+An entity id is read with Home Assistant's `cv.entity_id` (HALean's `cvEntityIdStr`): it is accepted
+exactly when it is ASCII and its lower-cased form is a valid entity id; the accepted value is that
+lower-cased form. (Which configuration keys are read this way is tested, not proved, because the
+condition and action decoders are `partial` functions: the `entity_id` and `zone` keys, and, through
+`entity_bounds_checked`, the entity ids given as thresholds and time bounds.)
 -/
 def _root_.HALeanSpec.cvEntityIdStr_iff : Prop :=
   ∀ s l : String, cvEntityIdStr s = .ok l ↔
     (s.toList.all fun c => c.toNat < 128) = true ∧ l = s.toLower ∧ HALean.Core.EntityIdRe l.toList
+
+/--PRIMARY SPEC
+An entity id given as a threshold (`above` or `below` of a `numeric_state`) or as a time bound
+(`before` or `after` of a time condition) is read as Home Assistant's `cv.entity_domain` reads it:
+the text must hold exactly one id (no comma) which, with surrounding white space removed, passes
+`cv.entity_id`, so it is lower-cased, and whose domain is one of the allowed ones (`input_number`,
+`number`, `sensor` or `zone` for a threshold; `input_datetime`, `time` or `sensor` for a time
+bound); the bound is that lower-cased id. A threshold counts as absent only when its key is absent:
+an explicit `null` is refused. (Tested, not proved: that the decoders call these readers, that a
+condition with no threshold or no time key is refused, and the same check on a time trigger's `at`.)
+-/
+def _root_.HALeanSpec.entity_bounds_checked : Prop :=
+  (∀ (domains : List String) (s e : String),
+    cvEntityDomain domains s = .ok e ↔
+      ∃ x d rest, s.splitOn "," = [x] ∧ cvEntityIdStr x.trim = .ok e ∧
+        e.splitOn "." = d :: rest ∧ domains.contains d = true)
+  ∧ (∀ (j : Lean.Json) (k e : String),
+    bound? j k = .ok (some (.entity e)) ↔
+      ∃ s, field? j k = some (.str s) ∧ parsePyFloatStr s = none ∧
+        cvEntityDomain NUMERIC_BOUND_DOMAINS s = .ok e)
+  ∧ (∀ (j : Lean.Json) (k e : String),
+    timeBound? j k = .ok (some (.entity e)) ↔
+      ∃ s, str? j k = some s ∧ Template.parseTimeSeconds s = none ∧
+        cvEntityDomain TIME_BOUND_DOMAINS s = .ok e)
+  ∧ (∀ (j : Lean.Json) (k : String), bound? j k = .ok none ↔ field? j k = none)
+  ∧ NUMERIC_BOUND_DOMAINS = ["input_number", "number", "sensor", "zone"]
+  ∧ TIME_BOUND_DOMAINS = ["input_datetime", "time", "sensor"]
 
 end HALean.Automation

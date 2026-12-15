@@ -63,44 +63,4 @@ def _root_.HALeanSpec.unsub_gone_reachable : Prop :=
   ∀ (ops : List (Nat × Op)) {id et : String} {k : Nat} {b' : Bus} (hh : (run Bus.new ops).handles.lookup id = some (et, k)) (hu : unsubOp (run Bus.new ops) id = .ok b'),
     Gone k b'
 
-/--SECONDARY SPEC
-Delivering an event goes through the listeners of its type and then the listeners of all events,
-except for the event types Home Assistant excludes from "all events" (`homeassistant_close`,
-`state_reported`), which go only to the listeners of their type. A dispatch goes through that list
-in order, and firing an event from outside a delivery dispatches it first and then the events
-queued meanwhile.
--/
-def _root_.HALeanSpec.snapshot_match_all : Prop :=
-  (∀ (t : Table) (et : String), et ≠ "homeassistant_close" → et ≠ "state_reported" →
-    snapshot t et = t.get et ++ t.get "*") ∧
-  (∀ (t : Table) (et : String), et = "homeassistant_close" ∨ et = "state_reported" →
-    snapshot t et = t.get et) ∧
-  -- bridge (bus model): a dispatch goes through the snapshot, in order
-  (∀ (now : Nat) (b : Bus) (q : Queued),
-    dispatch now b q = (dispatchLoop now q (b, none) (snapshot b.listeners q.eventType)).1) ∧
-  -- bridge (bus model, entry point `async_fire`): a fire from outside a delivery dispatches
-  -- its own event first, then the events queued meanwhile
-  (∀ (now : Nat) (b : Bus) (f : FireArgs) (ctx : Option Context),
-    b.dispatching = false → f.eventType.length ≤ MAX_LENGTH_EVENT_EVENT_TYPE →
-    asyncFire now b f ctx = .ok { drain now MAX_QUEUED_EVENT_DISPATCHES
-      (dispatch now { b with dispatching := true, queuedCount := 0 } (mkQueued now f ctx))
-      with dispatching := false }) ∧
-  -- bridge (joined core): a fire when nothing is dispatching delivers in snapshot order
-  HALeanSpec.fireInternal_first
-
-/--SECONDARY SPEC
-Running the remove callback of a listener whose number was already handed out, which is stored at
-most once and only under its own event type, in a table without repeated event types, takes it out
-of the table for good: its number is never handed out again, and it receives no event from then on,
-whatever operations follow.
--/
-def _root_.HALeanSpec.unsub_gone : Prop :=
-  ∀ {b : Bus} {et : String} {k : Nat} (_hk : k < b.nextKey)
-    (_honly : ∀ p ∈ b.listeners, ∀ x ∈ p.2, x.key = k → p.1 = et)
-    (_hnd : (b.listeners.map (·.1)).Nodup)
-    (_hone : ((b.listeners.get et).filter fun x => x.key == k).length ≤ 1)
-    (later : List (Nat × Op)),
-    Gone k (run (asyncRemoveListener b et k) later) ∧
-    jobCount k (run (asyncRemoveListener b et k) later).deliveries = jobCount k b.deliveries
-
 end HALean.Core.EventBus

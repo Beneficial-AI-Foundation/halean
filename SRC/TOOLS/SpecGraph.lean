@@ -8,10 +8,11 @@
 
   A spec's proof `HALeanProofs.x : HALeanSpec.x` is usually a one-line wrapper
   around the theorem that was in the repository before the specs existed (for
-  example `HALean.Automation.runs_bounded`). Those original theorems are the
-  real proofs, so the theorems a wrapper's body names directly count as the
-  same spec's proof too: when another proof reaches one of them, that is an
-  edge to the spec.
+  example `HALean.Automation.runs_bounded`). Such a theorem counts as the same
+  spec's proof only when its statement *is* the spec: its type is the constant
+  `HALeanSpec.x`, or it is named by the wrapper and its type is the body of
+  `HALeanSpec.x`. A lemma that a wrapper merely uses for one conjunct is a
+  helper: two specs that share it do not depend on each other.
 
   Output: one JSON object, spec name ↦ the specs its proof uses.
 -/
@@ -25,14 +26,32 @@ def ourRoots : List Name := [`HALeanSpec, `HALeanProofs, `HALean]
 
 def ours (n : Name) : Bool := ourRoots.any (·.isPrefixOf n)
 
-/-- spec name ↦ proof name: theorems whose type is a spec constant `HALeanSpec.x`. -/
+/-- spec name ↦ proof name: the wrapper `HALeanProofs.x : HALeanSpec.x`. -/
 def specProofs (env : Environment) : Std.HashMap Name Name := Id.run do
   let mut m := {}
   for (n, ci) in env.constants.toList do
     if let .thmInfo t := ci then
       if let .const s _ := t.type then
-        if specNs.isPrefixOf s && ours n then m := m.insert s n
+        if specNs.isPrefixOf s && (`HALeanProofs).isPrefixOf n then m := m.insert s n
   return m
+
+/-- Every theorem of ours whose type is the spec constant itself. -/
+def typedBySpec (env : Environment) (proofOf : Std.HashMap Name Name) : Std.HashMap Name Name := Id.run do
+  let mut m := {}
+  for (n, ci) in env.constants.toList do
+    if let .thmInfo t := ci then
+      if let .const s _ := t.type then
+        if proofOf.contains s && ours n then m := m.insert n s
+  return m
+
+/-- The statement of a spec: the body of `def HALeanSpec.x : Prop`. -/
+def statement? (env : Environment) (s : Name) : Option Expr :=
+  (env.find? s).bind (·.value? (allowOpaque := true))
+
+def isStatement (env : Environment) (s c : Name) : Bool :=
+  match env.find? c, statement? env s with
+  | some ci, some st => ci.type.consumeMData == st.consumeMData
+  | _, _ => false
 
 /-- The theorems of ours that a constant's value names directly. -/
 def directTheorems (env : Environment) (n : Name) : List Name :=
@@ -41,10 +60,12 @@ def directTheorems (env : Environment) (n : Name) : List Name :=
       |>.filter fun c => ours c && (env.find? c matches some (.thmInfo _))
   | none => []
 
-/-- Every constant that counts as the proof of a spec: its wrapper and the theorems the wrapper names. -/
+/-- Every constant that counts as the proof of a spec: its wrapper, the theorems typed by the spec
+constant, and the theorems the wrapper names whose statement is the spec's statement. -/
 def proofConsts (env : Environment) (proofOf : Std.HashMap Name Name) : Std.HashMap Name Name :=
-  proofOf.fold (init := {}) fun acc s p =>
-    (directTheorems env p).foldl (fun acc c => if acc.contains c then acc else acc.insert c s)
+  proofOf.fold (init := typedBySpec env proofOf) fun acc s p =>
+    (directTheorems env p).foldl
+      (fun acc c => if acc.contains c || !isStatement env s c then acc else acc.insert c s)
       (acc.insert p s)
 
 /-- The specs whose proofs the proof of `spec` uses, looking through helpers that are not spec proofs. -/

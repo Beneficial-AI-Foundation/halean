@@ -28,4 +28,7 @@ theorem registry_frame : HALeanSpec.registry_frame := by
 theorem asyncCall_validates : HALeanSpec.asyncCall_validates := by
   delta HALeanSpec.asyncCall_validates; exact HALean.Core.asyncCall_validates
 
+theorem hass_call_refused : HALeanSpec.hass_call_refused := by
+  delta HALeanSpec.hass_call_refused; exact HALean.Core.Hass.step_call_prepare_error
+
 end HALeanProofs

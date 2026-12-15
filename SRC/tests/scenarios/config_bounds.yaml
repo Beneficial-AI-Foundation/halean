@@ -1,0 +1,114 @@
+# Thresholds and time bounds, as HA's schemas read them (re-review issues 2, 3
+# and the unquoted time of issue 12).
+# - A `numeric_state` condition needs `below` or `above`
+#   (`has_at_least_one_key`), and `null` is no threshold: refused, never
+#   "always true". A time condition needs `before`, `after` or `weekday`.
+# - An entity bound goes through `cv.entity_domain`: lower-cased, a valid entity
+#   id, and of a listed domain.
+# - An unquoted `after: 22:00:00` is the number 79200 in YAML 1.1: refused.
+# Each refused automation is refused on its own; the others run.
+# t0 = Tuesday 22:13:20 UTC.
+automations:
+  - id: no_threshold
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: numeric_state, entity_id: sensor.n}]
+    actions: [{event: no_threshold}]
+  - id: null_threshold
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: numeric_state, entity_id: sensor.n, above: null}]
+    actions: [{event: null_threshold}]
+  - id: typo_threshold
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: numeric_state, entity_id: sensor.n, abvoe: 50}]
+    actions: [{event: typo_threshold}]
+  - id: null_trigger_threshold
+    triggers: [{trigger: numeric_state, entity_id: sensor.n, above: 5, below: null}]
+    actions: [{event: null_trigger_threshold}]
+  - id: no_time_key
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time}]
+    actions: [{event: no_time_key}]
+  - id: typo_time
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, afer: "23:00:00"}]
+    actions: [{event: typo_time}]
+  - id: unquoted_time
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, after: 22:00:00}]
+    actions: [{event: unquoted_time}]
+  - id: three_parts
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, after: x.y.z}]
+    actions: [{event: three_parts}]
+  - id: empty_part
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, after: "sensor..alarm"}]
+    actions: [{event: empty_part}]
+  - id: time_domain
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, after: light.kitchen}]
+    actions: [{event: time_domain}]
+  - id: two_entities
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, after: "time.alarm, time.other"}]
+    actions: [{event: two_entities}]
+  - id: threshold_domain
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: numeric_state, entity_id: sensor.n, above: light.kitchen}]
+    actions: [{event: threshold_domain}]
+  - id: at_bad_id
+    triggers: [{trigger: time, at: {entity_id: sensor.A-B}}]
+    actions: [{event: at_bad_id}]
+  # accepted, as in HA: the id is lower-cased and the bound applies
+  - id: upper_time
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, after: TIME.ALARM}]
+    actions: [{event: upper_time}]
+  - id: upper_time_else
+    triggers: [{trigger: event, event_type: go}]
+    actions:
+      - if: [{condition: time, before: " Time.Alarm "}]
+        then: [{event: before_alarm}]
+        else: [{event: after_alarm}]
+  - id: upper_threshold
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: numeric_state, entity_id: sensor.n, above: SENSOR.LIMIT}]
+    actions: [{event: upper_threshold}]
+  - id: upper_at
+    triggers: [{trigger: time, at: Sensor.Wake}, {trigger: time, at: {entity_id: INPUT_DATETIME.Wake}}]
+    actions: [{event: upper_at}]
+  - id: weekday_only
+    triggers: [{trigger: event, event_type: go}]
+    conditions: [{condition: time, weekday: [tue]}]
+    actions: [{event: weekday_only}]
+states:
+  - {entity_id: sensor.n, state: "10"}
+  - {entity_id: sensor.limit, state: "5"}
+  - {entity_id: time.alarm, state: "22:00:00"}
+  - {entity_id: light.kitchen, state: "on"}
+expect_init:
+  - {type: unsupported, id: no_threshold}
+  - {type: unsupported, id: null_threshold}
+  - {type: unsupported, id: typo_threshold}
+  - {type: unsupported, id: null_trigger_threshold}
+  - {type: unsupported, id: no_time_key}
+  - {type: unsupported, id: typo_time}
+  - {type: unsupported, id: unquoted_time}
+  - {type: unsupported, id: three_parts}
+  - {type: unsupported, id: empty_part}
+  - {type: unsupported, id: time_domain}
+  - {type: unsupported, id: two_entities}
+  - {type: unsupported, id: threshold_domain}
+  - {type: unsupported, id: at_bad_id}
+steps:
+  - at: 1
+    send: {type: event, event_type: go}
+    expect:
+      - {type: automation_triggered, id: upper_time}
+      - {type: fire_event, event_type: upper_time}
+      - {type: automation_triggered, id: upper_time_else}
+      - {type: fire_event, event_type: after_alarm}
+      - {type: automation_triggered, id: upper_threshold}
+      - {type: fire_event, event_type: upper_threshold}
+      - {type: automation_triggered, id: weekday_only}
+      - {type: fire_event, event_type: weekday_only}

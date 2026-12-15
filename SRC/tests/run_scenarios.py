@@ -50,7 +50,14 @@ def engine_outputs(sc: dict) -> list[list[dict]]:
     lines, _, _ = build(sc)
     proc = subprocess.run([str(ENGINE)], input="\n".join(json.dumps(l) for l in lines) + "\n",
                           capture_output=True, text=True, check=True)
-    return [json.loads(l).get("cmds", []) for l in proc.stdout.splitlines()]
+    outs = [json.loads(l).get("cmds", []) for l in proc.stdout.splitlines()]
+    # automations the bridge could not send as JSON (`protocol_automations`):
+    # reported with the init, like the ones the engine refuses
+    not_sent: list = []
+    protocol_automations(sc["automations"], not_sent)
+    if outs:
+        outs[0] = [{"type": "unsupported", "id": i, "reason": why} for i, why in not_sent] + outs[0]
+    return outs
 
 
 def run(path: Path) -> list[str]:
@@ -64,7 +71,7 @@ def build(sc: dict) -> tuple[list[dict], list, list[bool]]:
     tz = sc.get("tz", 0)
     current = {s["entity_id"]: state(s["entity_id"], s["state"], s.get("attributes"))
                for s in sc.get("states", [])}
-    lines = [{"type": "init", "now": T0, "tz": tz, "automations": protocol_automations(sc["automations"]),
+    lines = [{"type": "init", "now": T0, "tz": tz, "automations": protocol_automations(sc["automations"], []),
               "states": list(current.values()), "location": sc.get("location", LOCATION)}]
     expects = [sc.get("expect_init", [])]
     logs = [False]

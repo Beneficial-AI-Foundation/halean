@@ -148,6 +148,49 @@ theorem step_choose_exact (ctx : ExecCtx) (r : Run) (opts : List (List Condition
   cases opts.find? (fun (cs, _) => testConditions { ctx.env with triggerId := some r.triggerId, vars := r.scopeVars } cs == some true) <;>
     cases dflt <;> rfl
 
+/-- `cv.boolean` on each kind of value: the table `cvBoolField` defers to. -/
+theorem cvBoolean_table :
+    (∀ (b : Bool), Template.cvBoolean (.bool b) = some b)
+    ∧ (∀ (i : Int), Template.cvBoolean (.int i) = some (i != 0))
+    ∧ (∀ (f : Float), Template.cvBoolean (.float f) = some (f != 0))
+    ∧ (∀ (s : String), Template.cvBoolean (.str s) = Template.cvBooleanText s)
+    ∧ (∀ (v : Template.Value), (∀ b, v ≠ .bool b) → (∀ i, v ≠ .int i) → (∀ f, v ≠ .float f) →
+        (∀ s, v ≠ .str s) → Template.cvBoolean v = none) := by
+  refine ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_⟩
+  intro v h1 h2 h3 h4
+  cases v <;> first | rfl | exact absurd rfl (h1 _) | exact absurd rfl (h2 _) | exact absurd rfl (h3 _) | exact absurd rfl (h4 _)
+
+/-- `if`, written with or without `continue_on_error`: the chosen branch runs with that flag. -/
+theorem step_if_coe (ctx : ExecCtx) (r : Run) (coe : Bool) (cs : List Condition) (th : List Action)
+    (el : Option (List Action)) (as : List Action) (c : Bool) (rest : List Frame)
+    (h : r.frames = .seq (HALeanSpec.wrapCoe coe (.ifThen cs th el) :: as) c :: rest) :
+    step ctx r =
+      (.next { r with frames :=
+        if testConditions (HALeanSpec.stepEnv ctx r) cs = some true then .seq th coe :: .seq as c :: rest
+        else (el.map fun body => .seq body coe :: .seq as c :: rest).getD (.seq as c :: rest) },
+        [], ctx) := by
+  cases coe
+  · exact step_if_exact ctx r cs th el as c rest h
+  · unfold step
+    simp only [h, HALeanSpec.wrapCoe]
+    simp [step.run, HALeanSpec.stepEnv]
+    split <;> rename_i hc <;> simp [hc] <;> (try cases el) <;> rfl
+
+/-- `choose`, written with or without `continue_on_error`. -/
+theorem step_choose_coe (ctx : ExecCtx) (r : Run) (coe : Bool)
+    (opts : List (List Condition × List Action)) (dflt : Option (List Action)) (as : List Action)
+    (c : Bool) (rest : List Frame)
+    (h : r.frames = .seq (HALeanSpec.wrapCoe coe (.choose opts dflt) :: as) c :: rest) :
+    step ctx r =
+      (.next { r with frames := HALeanSpec.chooseNextC coe (HALeanSpec.stepEnv ctx r) opts dflt as c rest },
+        [], ctx) := by
+  cases coe <;>
+  · unfold step
+    simp only [h, HALeanSpec.wrapCoe]
+    simp [step.run, HALeanSpec.stepEnv, HALeanSpec.chooseNextC]
+    cases opts.find? (fun (cs, _) => testConditions { ctx.env with triggerId := some r.triggerId, vars := r.scopeVars } cs == some true) <;>
+      cases dflt <;> rfl
+
 theorem step_while_exit (ctx : ExecCtx) (r : Run) (i : Nat) (cs : List Condition) (body : List Action)
       (c : Bool) (ov : Option Template.Value) (rest : List Frame)
       (h : r.frames = .repeatWhile i cs body c ov :: rest)

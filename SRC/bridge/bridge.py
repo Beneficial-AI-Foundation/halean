@@ -146,7 +146,10 @@ class Engine:
             str(self.path), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
         )
 
-    async def send(self, msg: dict) -> list[dict]:
+    async def send(self, msg: dict, required: bool = False) -> list[dict]:
+        """One input, the engine's commands back. An input the engine rejects
+        is logged and gives no commands; with `required` (the `init`) it is an
+        error, since nothing would be running."""
         assert self.proc and self.proc.stdin and self.proc.stdout
         async with self.lock:
             self.proc.stdin.write((json.dumps(msg) + "\n").encode())
@@ -156,6 +159,9 @@ class Engine:
             raise RuntimeError("engine exited")
         out = json.loads(line)
         if out.get("type") == "error":
+            if required:
+                raise SystemExit(f"the engine rejected '{msg.get('type')}', so nothing is running: "
+                                 f"{out['message']}")
             _LOG.error("engine rejected input: %s", out["message"])
             return []
         return out["cmds"]
@@ -360,13 +366,25 @@ async def main() -> None:
         reader = asyncio.create_task(bridge.reader())
         states = (await bridge.request({"type": "get_states"}))["result"]
         config = (await bridge.request({"type": "get_config"})).get("result") or {}
-        init = {"type": "init", "automations": protocol_automations(automations),
+        # an automation (or script) the bridge cannot send as JSON is refused on
+        # its own, like one the engine reports `unsupported`: the others still run
+        not_sent: list[list[str]] = []
+        sent = protocol_automations(automations, not_sent)
+        init = {"type": "init", "automations": sent,
                 "states": [to_engine_state(s) for s in states], **now_fields(),
                 # HA's location, for the sun trigger
                 "location": {k: config.get(k) for k in ("latitude", "longitude", "elevation")}}
         if scripts is not None:
-            init["scripts"] = protocol_scripts(scripts)
-        await bridge.handle_cmds(await engine.send(init))
+            init["scripts"] = protocol_scripts(scripts, not_sent)
+        for label, reason in not_sent:
+            _LOG.warning("%s stays in HA: %s", label, reason)
+        cmds = await engine.send(init, required=True)
+        await bridge.handle_cmds(cmds)
+        # what runs: what was sent, less what the engine reported `unsupported`
+        script_keys = set(scripts or {})
+        refused = [label for label, _ in not_sent if label not in script_keys] + [
+            str(c["id"]) for c in cmds if c["type"] == "unsupported" and c["id"] not in script_keys]
+        running = max(len(automations) - len(refused), 0)
         await bridge.request({"type": "subscribe_events"})  # all events
         if filters := mqtt_filters(automations, scripts):
             await bridge.subscribe_mqtt(filters)
@@ -376,9 +394,12 @@ async def main() -> None:
             if isinstance(a, dict) and _triggers(a, "webhook"):
                 _LOG.warning("%s has a webhook trigger, which the bridge cannot feed: keep it in HA",
                              a.get("id", a.get("alias", "?")))
-        _LOG.info("engine running %d automations%s", len(automations),
-                  f" and {len(scripts)} scripts" if scripts is not None else "")
-        bridge.announce(f"engine started with {len(automations)} automations")
+        _LOG.info("engine running %d of %d automations%s", running, len(automations),
+                  f" (with {len(scripts)} scripts loaded)" if scripts is not None else "")
+        if refused:
+            _LOG.warning("not run by the engine, keep these on in HA: %s", ", ".join(refused))
+        bridge.announce(f"engine started with {running} of {len(automations)} automations"
+                        + (f"; not run: {', '.join(refused)}" if refused else ""))
         await asyncio.gather(reader, bridge.ticker())
 
 

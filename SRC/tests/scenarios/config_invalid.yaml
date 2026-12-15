@@ -32,6 +32,24 @@ automations:
     max_exceeded: warning
     triggers: [{trigger: event, event_type: go}]
     actions: [{event: max_warning}]
+  - id: mode_true      # a `mode` that is not one of the four texts is refused, never `single`
+    mode: true
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: mode_true}]
+  - id: mode_null
+    mode: null
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: mode_null}]
+  - id: mode_number
+    mode: 5
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{event: mode_number}]
+  - id: to_and_not_to  # `Exclusive(CONF_TO, CONF_TO)` / `Exclusive(CONF_NOT_TO, CONF_TO)`
+    triggers: [{trigger: state, entity_id: light.k, to: "on", not_to: "off"}]
+    actions: [{event: to_and_not_to}]
+  - id: from_and_not_from
+    triggers: [{trigger: state, entity_id: light.k, from: "on", not_from: "off"}]
+    actions: [{event: from_and_not_from}]
   - id: ok             # still runs
     mode: queued
     max: 2.0
@@ -47,6 +65,11 @@ expect_init:
   - {type: unsupported, id: cond_coe}
   - {type: unsupported, id: int_to}
   - {type: unsupported, id: bad_match}
+  - {type: unsupported, id: mode_true}
+  - {type: unsupported, id: mode_null}
+  - {type: unsupported, id: mode_number}
+  - {type: unsupported, id: to_and_not_to}
+  - {type: unsupported, id: from_and_not_from}
 steps:
   - {at: 1, send: {type: event, event_type: go}, expect: [{type: automation_triggered, id: max_warning}, {type: fire_event, event_type: max_warning}, {type: automation_triggered, id: ok}, {type: fire_event, event_type: ok}]}
   - {at: 2, set: [light.k, "on"], expect: []}

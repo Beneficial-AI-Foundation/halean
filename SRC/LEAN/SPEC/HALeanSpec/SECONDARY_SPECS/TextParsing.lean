@@ -1,7 +1,9 @@
 /-
   Text parsing (secondary specs: used by the proofs of other specs)
 
-  Reading numbers, times, yes/no and slugs from text, exactly as Home Assistant and Python do.
+  Reading numbers, times, yes/no and slugs from text: each reader is proved equal to a hand-written
+  Lean description of the Home Assistant or Python function. That the description matches the
+  Python is checked by reading and tests, not proved.
 
   Each spec is stated in the namespace of the code it is about, so names read as in the code.
 -/
@@ -18,9 +20,10 @@ import SPEC.HALeanSpec.Definitions.Text
 namespace HALean.Template
 
 /--SECONDARY SPEC
-Reading a whole number from plain (ASCII) text gives the same result as Python's `int()`: optional
-spaces, an optional + or - sign, digits possibly separated by single underscores, optional spaces;
-anything else is refused.
+Reading a whole number from plain (ASCII) text follows a hand-written Lean description of the
+grammar of Python's `int()`: optional spaces, an optional + or - sign, digits possibly separated by
+single underscores, optional spaces; anything else is refused. That this description matches
+Python is checked by reading and tests, not proved.
 -/
 def _root_.HALeanSpec.parseIntChars_iff : Prop :=
   ∀ (cs : List Char) (n : Int),
@@ -57,6 +60,4 @@ def _root_.HALeanSpec.validEntityId_iff : Prop :=
   ∀ (s : String),
     validEntityId s = true ↔ EntityIdRe s.toList
 end HALean.Core
-
-
 

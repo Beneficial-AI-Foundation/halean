@@ -597,6 +597,53 @@ theorem decodeAutomation_max (j : Json) (n : Nat) (eid : Option String) (x : Aut
          exact maxRunsOf_ge _ _ hn
        · simp [bind, throw, throwThe, MonadExcept.throw, Except.bind] at h)
 
+/-- `max` is accepted exactly as a whole number of at least 2 (`Coerce(int), Range(min=2)`). -/
+theorem maxRunsOf_ok_iff (v : Json) (n : Nat) :
+    maxRunsOf v = .ok n ↔ ∃ i : Int, pyIntOfJson? v = some i ∧ 2 ≤ i ∧ n = i.toNat := by
+  unfold maxRunsOf
+  cases hp : pyIntOfJson? v with
+  | none => simp
+  | some i =>
+    by_cases hi : i < 2
+    · simp [hi]; intro _; omega
+    · simp [hi]; constructor
+      · rintro rfl; exact ⟨by omega, rfl⟩
+      · rintro ⟨_, rfl⟩; rfl
+
+/-- A decoded automation's limit is its configured `max`, or 10 when none is given. -/
+theorem decodeAutomation_maxRuns (j : Json) (n : Nat) (eid : Option String) (x : Automation)
+    (h : decodeAutomation j n eid = .ok x) :
+    (field? j "max" = none → x.maxRuns = 10) ∧
+    (∀ v, field? j "max" = some v →
+      ∃ i : Int, pyIntOfJson? v = some i ∧ 2 ≤ i ∧ x.maxRuns = i.toNat) := by
+  delta decodeAutomation at h
+  dsimp only at h
+  repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h)
+  split at h <;> (try (repeat (obtain ⟨_, _, h⟩ := bind_ok_inv _ _ _ h))) <;>
+  first
+  | (exfalso; simp [throw, throwThe, MonadExcept.throw, Except.bind, bind] at *; done)
+  | (split at h
+     · rename_i hf
+       simp [bind, pure, Except.bind, Except.pure] at h
+       subst h
+       refine ⟨fun _ => rfl, ?_⟩
+       intro v hv
+       rw [hf] at hv
+       exact absurd hv (by simp)
+     · rename_i v hf
+       split at h
+       · rename_i n hn
+         simp [bind, pure, Except.bind, Except.pure] at h
+         subst h
+         refine ⟨?_, ?_⟩
+         · intro h0
+           rw [hf] at h0
+           exact absurd h0 (by simp)
+         intro v' hv
+         rw [hf] at hv
+         obtain rfl : v = v' := by simpa using hv
+         exact (maxRunsOf_ok_iff _ _).mp hn
+       · simp [bind, throw, throwThe, MonadExcept.throw, Except.bind] at h)
 theorem init_loop (eids : List (Option String)) (l : List (Json × Nat))
     (b : List Automation × List (String × String)) (hb : ∀ a ∈ b.1, 2 ≤ a.maxRuns)
     (s : List Automation × List (String × String))

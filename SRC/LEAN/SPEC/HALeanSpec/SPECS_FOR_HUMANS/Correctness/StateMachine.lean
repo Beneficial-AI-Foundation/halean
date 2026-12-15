@@ -23,9 +23,12 @@ open Lean
 -- skipped: it is open while `pyEq` and `Value.ofJson` are partial (not provable without `sorry`).
 /--PRIMARY SPEC
 Setting an entity to the state and attributes it already has (without forcing an update) changes
-nothing except its "last reported" time, and the only event fired is `state_reported`. This is
-stated on `async_set_internal`; `hass.states.async_set` reaches it with the lower-cased id and
-`attributes or {}`.
+nothing except its "last reported" time, and the only event fired is `state_reported`. "The
+attributes it already has" means attributes that HALean's model of Python equality (`attrsEq`, built
+on a `partial` function) finds equal; that identical attributes always compare equal is tested, not
+proved. A write given no context also uses up a fresh context id. This is stated on
+`async_set_internal`; `hass.states.async_set` reaches it with the lower-cased id and `attributes or
+{}`.
 -/
 def _root_.HALeanSpec.set_same_only_reports : Prop :=
   (∀ (sm : StateMachine) (eid st : String) (attrs : Option Json) (ctx : Option Context) (now : Int)
@@ -35,12 +38,6 @@ def _root_.HALeanSpec.set_same_only_reports : Prop :=
                        freshCount := n },
              [.stateReported eid now o.lastReported { o with lastReported := now } c now]))
   ∧ HALeanSpec.asyncSet_bridge
-
-end HALean.Core.StateMachine
-
-namespace HALean.Core.StateMachine
-open Lean
-
 
 end HALean.Core.StateMachine
 
@@ -79,10 +76,11 @@ namespace HALean.Core.StateMachine
 open Lean HALean.Template
 
 /--PRIMARY SPEC
-The list of entity ids of a domain contains exactly the stored entities of that domain, in the
-order they were added, each paired with its stored state. Setting a new entity adds its (lower-case)
-id at the end, setting an existing one keeps its place, and removing one deletes it in place;
-`async_entity_ids(domain)` and `async_all(domain)` give these lists for the lower-cased domain.
+The list of entity ids of a domain contains exactly the stored entities of that domain, in the order
+they were added, each paired with its stored state. Setting a new entity adds its (lower-case) id at
+the end, setting an existing one keeps its place, and removing one deletes it in place; for an ASCII
+domain, `async_entity_ids(domain)` and `async_all(domain)` give these lists for the lower-cased
+domain. (Non-ASCII domains are outside the model, which refuses them as unsupported.)
 -/
 def _root_.HALeanSpec.domain_entity_ids_exact : Prop :=
   ((∀ (sm : StateMachine) (d x : String),
@@ -135,25 +133,39 @@ namespace HALean.Core.StateMachine
 open Lean HALean.Template
 
 /--PRIMARY SPEC
-After a successful `async_set` of a lower-case id, `get` returns a state whose value is `str()` of
-the given state and whose attributes are the given ones (`attributes or {}`), unless the old
-attributes were kept because they are Python-equal.
+After a successful `async_set` of a lower-case id, `get` returns a state whose value is the text of
+the given state (HALean's `pyStr`, its model of Python's `str()`, which is tested, not proved, to
+match Python; for some floats it prints more digits than Python does, for example 2⁻²⁴) and whose
+attributes are the given ones (`attributes or {}`), unless the old attributes were kept because
+HALean's model of Python equality (`attrsEq`, built on a `partial` function) finds them equal. (This
+assumes the stored attributes are dicts, which holds in every machine built from the empty one by
+`async_set`, `async_remove` and `async_reserve`.)
 -/
 def _root_.HALeanSpec.set_then_get : Prop :=
-  ∀ (sm sm' : StateMachine) (eid : String) (v : HALean.Template.Value) (st : String) (attrs : Option Json)
-    (force : Bool) (ctx : Option Context) (ts : Int) (evs : List SMEvent),
-    lowerAscii eid = eid → (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
-    pyStr v = .ok st → sm.asyncSet eid v attrs force ctx ts = .ok (sm', evs) →
-    ∃ s, sm'.get eid = .ok (some s) ∧ s.state = st ∧
-      (s.attributes = HALeanSpec.normAttrs attrs ∨
-        ∃ o, sm.lookup eid = some o ∧ s.attributes = o.attributes ∧
-          attrsEq o.attributes (some (HALeanSpec.normAttrs attrs)) = true)
-
-end HALean.Core.StateMachine
-
-namespace HALean.Core.StateMachine
-open Lean
-
+  (∀ (sm sm' : StateMachine) (eid : String) (v : HALean.Template.Value) (st : String) (attrs : Option Json)
+     (force : Bool) (ctx : Option Context) (ts : Int) (evs : List SMEvent),
+     lowerAscii eid = eid → (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
+     pyStr v = .ok st → sm.asyncSet eid v attrs force ctx ts = .ok (sm', evs) →
+     ∃ s, sm'.get eid = .ok (some s) ∧ s.state = st ∧
+       (s.attributes = HALeanSpec.normAttrs attrs ∨
+         ∃ o, sm.lookup eid = some o ∧ s.attributes = o.attributes ∧
+           attrsEq o.attributes (some (HALeanSpec.normAttrs attrs)) = true))
+  -- the assumption holds in every machine the write operations build: stored attributes are dicts
+  ∧ ((∀ k s, (k, s) ∈ ({} : StateMachine).states → ∃ kvs, s.attributes = .obj kvs)
+    ∧ (∀ (sm sm' : StateMachine) (eid : String) (v : HALean.Template.Value) (attrs : Option Json) (force : Bool)
+        (ctx : Option Context) (ts : Int) (evs : List SMEvent),
+        (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
+        sm.asyncSet eid v attrs force ctx ts = .ok (sm', evs) →
+        ∀ k s, (k, s) ∈ sm'.states → ∃ kvs, s.attributes = .obj kvs)
+    ∧ (∀ (sm sm' : StateMachine) (eid : String) (ctx : Option Context) (now : Int) (b : Bool)
+        (evs : List SMEvent),
+        (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
+        sm.asyncRemove eid ctx now = .ok (b, sm', evs) →
+        ∀ k s, (k, s) ∈ sm'.states → ∃ kvs, s.attributes = .obj kvs)
+    ∧ (∀ (sm sm' : StateMachine) (eid : String),
+        (∀ k s, (k, s) ∈ sm.states → ∃ kvs, s.attributes = .obj kvs) →
+        sm.asyncReserve eid = .ok sm' →
+        ∀ k s, (k, s) ∈ sm'.states → ∃ kvs, s.attributes = .obj kvs))
 
 end HALean.Core.StateMachine
 
@@ -170,7 +182,47 @@ def _root_.HALeanSpec.remove_succeeds : Prop :=
 end HALean.Core.StateMachine
 
 namespace HALean.Core.StateMachine
-open Lean
+open Lean HALean.Template
 
+/--PRIMARY SPEC
+Setting an entity to the state it already has, without forcing an update (`force_update`), never
+moves its "last changed" time, whatever happens to its attributes. This holds for `async_set`,
+which looks the entity up by its lower-case id.
+-/
+def _root_.HALeanSpec.set_same_state_keeps_last_changed : Prop :=
+  (∀ (sm sm' : StateMachine) (eid st : String) (attrs : Option Json) (ctx : Option Context) (now : Int) (o : State) (evs : List SMEvent) (hold : sm.lookup eid = some o) (hst : o.state = st) (h : sm.asyncSetInternal eid st attrs false ctx now = .ok (sm', evs)),
+    ∃ s, sm'.lookup eid = some s ∧ s.lastChanged = o.lastChanged)
+  ∧ HALeanSpec.asyncSet_bridge
+
+end HALean.Core.StateMachine
+
+namespace HALean.Core.StateMachine
+open Lean HALean.Template
+
+/--PRIMARY SPEC
+A forced `async_set` (`force_update`) is always a change: every event it fires is `state_changed`,
+and the stored state's "last changed" and "last updated" times are the time of the write.
+-/
+def _root_.HALeanSpec.force_changes : Prop :=
+  ∀ (sm sm' : StateMachine) (eid : String) (v : HALean.Template.Value) (attrs : Option Json) (ctx : Option Context)
+    (ts : Int) (evs : List SMEvent),
+    sm.asyncSet eid v attrs true ctx ts = .ok (sm', evs) →
+    (∀ ev ∈ evs, ev.eventType = EVENT_STATE_CHANGED) ∧
+    ∃ s, sm'.lookup (lowerAscii eid) = some s ∧ s.lastChanged = ts ∧ s.lastUpdated = ts
+
+end HALean.Core.StateMachine
+
+namespace HALean.Core.StateMachine
+open Lean HALean.Template
+
+/--PRIMARY SPEC
+For a lower-case ASCII id, `async_available` is true exactly when the id is neither stored nor
+reserved; reserving succeeds exactly when it is available, and changes no stored state.
+-/
+def _root_.HALeanSpec.reserve_available_exact : Prop :=
+  ∀ (sm : StateMachine) (eid : String), HALean.Core.isAscii eid = true → lowerAscii eid = eid →
+    sm.asyncAvailable eid = .ok ((sm.lookup eid).isNone && !sm.reservations.contains eid)
+    ∧ ((∃ sm', sm.asyncReserve eid = .ok sm') ↔ sm.asyncAvailable eid = .ok true)
+    ∧ (∀ sm', sm.asyncReserve eid = .ok sm' → sm'.states = sm.states ∧ eid ∈ sm'.reservations)
 
 end HALean.Core.StateMachine

@@ -136,4 +136,18 @@ def _root_.HALeanSpec.chooseNext (env : CondEnv) (opts : List (List Condition ×
   | none, some body => .seq body false :: .seq as c :: rest
   | none, none => .seq as c :: rest
 
+/-- An action as written with `continue_on_error: true` (`coe`), or without it. -/
+def _root_.HALeanSpec.wrapCoe (coe : Bool) (a : Action) : Action :=
+  if coe then .continueOnError a else a
+
+/-- `chooseNext` for a `choose` written with `continue_on_error: coe`: the chosen body runs
+with that flag. -/
+def _root_.HALeanSpec.chooseNextC (coe : Bool) (env : CondEnv)
+    (opts : List (List Condition × List Action)) (dflt : Option (List Action)) (as : List Action)
+    (c : Bool) (rest : List Frame) : List Frame :=
+  match opts.find? (fun (cs, _) => testConditions env cs == some true), dflt with
+  | some (_, body), _ => .seq body coe :: .seq as c :: rest
+  | none, some body => .seq body coe :: .seq as c :: rest
+  | none, none => .seq as c :: rest
+
 end HALean.Automation

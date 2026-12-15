@@ -1,0 +1,73 @@
+# `continue_on_error` and `stop`'s `error` are read as Home Assistant's
+# `cv.boolean` reads them (re-review issue 12): "yes", 1 and "on" are true, 0
+# and "no" are false, and any other value ("maybe") is refused with the whole
+# automation, never read as false.
+automations:
+  - id: coe_yes
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{action: a.one, continue_on_error: "yes"}, {action: a.two}]
+  - id: coe_one
+    triggers: [{trigger: event, event_type: e2}]
+    actions: [{action: b.one, continue_on_error: 1}, {action: b.two}]
+  - id: coe_zero
+    triggers: [{trigger: event, event_type: e3}]
+    actions: [{action: c.one, continue_on_error: 0}, {action: c.two}]
+  - id: coe_no
+    triggers: [{trigger: event, event_type: e4}]
+    actions: [{action: d.one, continue_on_error: "no"}, {action: d.two}]
+  - id: coe_maybe
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{action: f.one, continue_on_error: "maybe"}, {action: f.two}]
+  - id: coe_list
+    triggers: [{trigger: event, event_type: e1}]
+    actions: [{action: f.one, continue_on_error: [true]}, {action: f.two}]
+  # a `stop` with an error ends the run as aborted (it is not swallowed by an
+  # enclosing `continue_on_error`); without the error the run just stops. Either
+  # way nothing after it runs: the difference is the "aborted" log line.
+  - id: stop_yes
+    triggers: [{trigger: event, event_type: e5}]
+    actions:
+      - {sequence: [{stop: "halt", error: "yes"}], continue_on_error: true}
+      - {event: after_stop_yes}
+  - id: stop_one
+    triggers: [{trigger: event, event_type: e5}]
+    actions:
+      - {sequence: [{stop: "halt", error: 1}], continue_on_error: true}
+      - {event: after_stop_one}
+  - id: stop_zero
+    triggers: [{trigger: event, event_type: e5}]
+    actions:
+      - {sequence: [{stop: "halt", error: 0}], continue_on_error: true}
+      - {event: after_stop_zero}
+  - id: stop_off
+    triggers: [{trigger: event, event_type: e5}]
+    actions:
+      - {sequence: [{stop: "halt", error: "off"}], continue_on_error: true}
+      - {event: after_stop_off}
+  - id: stop_maybe
+    triggers: [{trigger: event, event_type: e5}]
+    actions: [{stop: "halt", error: "maybe"}, {event: after_stop_maybe}]
+states: []
+expect_init:
+  - {type: unsupported, id: coe_maybe}
+  - {type: unsupported, id: coe_list}
+  - {type: unsupported, id: stop_maybe}
+steps:
+  - {at: 1, send: {type: event, event_type: e1}, expect: [{type: automation_triggered, id: coe_yes}, {type: call_service, domain: a, service: one, call_id: 0}]}
+  - {at: 2, send: {type: service_result, call_id: 0, ok: false, error_kind: ha_error}, expect: [{type: call_service, domain: a, service: two}]}
+  - {at: 3, send: {type: event, event_type: e2}, expect: [{type: automation_triggered, id: coe_one}, {type: call_service, domain: b, service: one, call_id: 2}]}
+  - {at: 4, send: {type: service_result, call_id: 2, ok: false, error_kind: ha_error}, expect: [{type: call_service, domain: b, service: two}]}
+  - {at: 5, send: {type: event, event_type: e3}, expect: [{type: automation_triggered, id: coe_zero}, {type: call_service, domain: c, service: one, call_id: 4}]}
+  - {at: 6, send: {type: service_result, call_id: 4, ok: false, error_kind: ha_error}}
+  - {at: 7, send: {type: event, event_type: e4}, expect: [{type: automation_triggered, id: coe_no}, {type: call_service, domain: d, service: one, call_id: 5}]}
+  - {at: 8, send: {type: service_result, call_id: 5, ok: false, error_kind: ha_error}}
+  - at: 9
+    send: {type: event, event_type: e5}
+    logs: true
+    expect:
+      - {type: automation_triggered, id: stop_yes}
+      - {type: log, level: debug, message: "automation 6 aborted: halt"}
+      - {type: automation_triggered, id: stop_one}
+      - {type: log, level: debug, message: "automation 7 aborted: halt"}
+      - {type: automation_triggered, id: stop_zero}
+      - {type: automation_triggered, id: stop_off}

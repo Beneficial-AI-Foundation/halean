@@ -317,51 +317,88 @@ theorem optDuration_some_iff (j : Json) (k : String) (ms : Nat) :
   | none => simp [pure, Except.pure]
   | some v => cases hd : durationMs v <;> simp [hd, Functor.map, Except.map]
 
+/-! ### `cvEntityDomain` (`cv.entity_domain`) -/
+
+/-- An id is accepted exactly when the text holds one comma-separated piece, that piece
+(stripped) passes `cv.entity_id`, giving the lower-cased id, and the id's domain is listed. -/
+theorem cvEntityDomain_ok_iff (domains : List String) (s e : String) :
+    cvEntityDomain domains s = .ok e ↔
+      ∃ x d rest, s.splitOn "," = [x] ∧ cvEntityIdStr x.trim = .ok e ∧
+        e.splitOn "." = d :: rest ∧ domains.contains d = true := by
+  unfold cvEntityDomain
+  split
+  · rename_i x hx
+    cases hc : cvEntityIdStr x.trim with
+    | error m =>
+      simp only [bind, Except.bind, reduceCtorEq, false_iff]
+      rintro ⟨x', d, rest, h1, h2, -, -⟩
+      rw [hx] at h1; cases h1; rw [hc] at h2; cases h2
+    | ok e' =>
+      simp only [bind, Except.bind]
+      cases hsp : e'.splitOn "." with
+      | nil =>
+        simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq, false_iff]
+        rintro ⟨x', d, rest, h1, h2, h3, -⟩
+        rw [hx] at h1; cases h1; rw [hc] at h2; cases h2; rw [hsp] at h3; cases h3
+      | cons d rest =>
+        by_cases hd : domains.contains d = true
+        · simp only [hd, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
+          constructor
+          · rintro rfl; exact ⟨x, d, rest, hx, hc, hsp, hd⟩
+          · rintro ⟨x', d', rest', h1, h2, -, -⟩
+            rw [hx] at h1; cases h1; rw [hc] at h2; cases h2; rfl
+        · simp only [hd, Bool.false_eq_true, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
+            reduceCtorEq, false_iff]
+          rintro ⟨x', d', rest', h1, h2, h3, h4⟩
+          rw [hx] at h1; cases h1; rw [hc] at h2; cases h2; rw [hsp] at h3; cases h3
+          exact hd h4
+  · rename_i hne
+    simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq, false_iff]
+    rintro ⟨x, d, rest, h1, -⟩
+    exact hne x h1
+
 /-! ### `bound?` (`below` / `above`) -/
 
-/-- No bound: the key is absent or `None`. -/
+/-- No bound exactly when the key is absent (an explicit `None` is refused, as in HA). -/
 theorem bound?_none_iff (j : Json) (k : String) :
-    bound? j k = .ok none ↔ field? j k = none ∨ field? j k = some .null := by
+    bound? j k = .ok none ↔ field? j k = none := by
   unfold bound?
   cases hf : field? j k with
   | none => simp [pure, Except.pure]
   | some v =>
     cases v with
     | str s =>
-      simp only [reduceCtorEq, Option.some.injEq, or_self, iff_false]
+      simp only [reduceCtorEq, iff_false]
       cases parsePyFloatStr s with
       | some f => simp [pure, Except.pure]
-      | none => by_cases hc : s.contains '.' <;> simp [hc, pure, Except.pure, throw, throwThe,
-          MonadExceptOf.throw]
+      | none => cases cvEntityDomain NUMERIC_BOUND_DOMAINS s <;>
+          simp [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
     | _ => simp [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
-/-- An entity bound comes only from a string that is not a number and looks
-like an entity id (contains a dot). -/
+/-- An explicit `None` is refused. -/
+theorem bound?_null (j : Json) (k : String) (h : field? j k = some .null) :
+    ∃ e, bound? j k = .error e := by
+  exact ⟨s!"invalid {k}: {Json.null.compress}", by simp [bound?, h, throw, throwThe, MonadExceptOf.throw]⟩
+
+/-- An entity bound comes only from a string that is not a number and that
+`cv.entity_domain` accepts for the threshold domains; the bound is the lower-cased id. -/
 theorem bound?_entity_iff (j : Json) (k e : String) :
     bound? j k = .ok (some (.entity e)) ↔
-      field? j k = some (.str e) ∧ parsePyFloatStr e = none ∧ e.contains '.' = true := by
+      ∃ s, field? j k = some (.str s) ∧ parsePyFloatStr s = none ∧
+        cvEntityDomain NUMERIC_BOUND_DOMAINS s = .ok e := by
   unfold bound?
   cases hf : field? j k with
   | none => simp [pure, Except.pure]
   | some v =>
     cases v with
     | str s =>
-      simp only [Option.some.injEq, Json.str.injEq]
+      simp only [Option.some.injEq, Json.str.injEq, exists_eq_left']
       cases hp : parsePyFloatStr s with
-      | some f =>
-        simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq, reduceCtorEq, false_iff]
-        rintro ⟨rfl, h2, -⟩
-        rw [hp] at h2; cases h2
+      | some f => simp [pure, Except.pure]
       | none =>
-        by_cases hc : s.contains '.'
-        · simp only [hc, ite_true, pure, Except.pure, Except.ok.injEq, Option.some.injEq,
-            Bound.entity.injEq]
-          constructor
-          · rintro rfl; exact ⟨rfl, hp, hc⟩
-          · rintro ⟨rfl, -, -⟩; rfl
-        · simp only [hc, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, reduceCtorEq, false_iff]
-          rintro ⟨rfl, -, h3⟩
-          exact hc h3
+        cases hc : cvEntityDomain NUMERIC_BOUND_DOMAINS s with
+        | error m => simp [throw, throwThe, MonadExceptOf.throw]
+        | ok e' => simp [pure, Except.pure]
     | _ => simp [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- A numeric bound comes from a number, or from a string Python's
@@ -388,9 +425,9 @@ theorem bound?_num_imp (j : Json) (k : String) (f : Float)
         rw [h]
       | none =>
         rw [hp] at h
-        by_cases hc : s.contains '.' <;>
+        cases hc : cvEntityDomain NUMERIC_BOUND_DOMAINS s <;>
           simp [hc, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
-    | null => simp [pure, Except.pure] at h
+    | null => simp [throw, throwThe, MonadExceptOf.throw] at h
     | bool b => simp [throw, throwThe, MonadExceptOf.throw] at h
     | arr a => simp [throw, throwThe, MonadExceptOf.throw] at h
     | obj o => simp [throw, throwThe, MonadExceptOf.throw] at h
@@ -454,8 +491,8 @@ theorem timeBound?_none_iff (j : Json) (k : String) :
         unfold timeBoundStr at h
         cases hp : Template.parseTimeSeconds s with
         | some sec => simp [hp, pure, Except.pure] at h
-        | none => by_cases hc : s.contains '.' <;> simp [hp, hc, pure, Except.pure, throw, throwThe,
-            MonadExceptOf.throw] at h
+        | none => cases hc : cvEntityDomain TIME_BOUND_DOMAINS s <;>
+            simp [hp, hc, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
   · exact timeBound?_absent j k
 
 /-- A fixed bound is the time upstream's `parse_time` reads, in
@@ -486,7 +523,7 @@ theorem timeBound?_fixed_iff (j : Json) (k : String) (us : Nat) :
         rw [hp] at this; cases this
       constructor
       · intro h
-        by_cases hc : s.contains '.' <;>
+        cases hc : cvEntityDomain TIME_BOUND_DOMAINS s <;>
           simp [hc, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
       · rintro ⟨s', sec', rfl, h1, -⟩; exact absurd h1 (hno _)
 
@@ -500,33 +537,46 @@ theorem timeBound?_fixed_range (j : Json) (k : String) (us : Nat)
   have : (sec : Int) < 86400 := by omega
   omega
 
-/-- An entity bound comes only from a string that is not a time and
-contains a dot. -/
+/-- An entity bound comes only from a string that is not a time and that
+`cv.entity_domain` accepts for the time-condition domains; the bound is the lower-cased id. -/
 theorem timeBound?_entity_iff (j : Json) (k e : String) :
     timeBound? j k = .ok (some (.entity e)) ↔
-      str? j k = some e ∧ Template.parseTimeSeconds e = none ∧ e.contains '.' = true := by
+      ∃ s, str? j k = some s ∧ Template.parseTimeSeconds s = none ∧
+        cvEntityDomain TIME_BOUND_DOMAINS s = .ok e := by
   cases hs : str? j k with
   | none =>
     rcases timeBound?_nonstr_cases j k hs with h | ⟨e', h⟩ <;> simp [h]
   | some s =>
     rw [timeBound?_str j k s hs]
     unfold timeBoundStr
-    simp only [Option.some.injEq]
+    simp only [Option.some.injEq, exists_eq_left']
     cases hp : Template.parseTimeSeconds s with
-    | some sec =>
-      simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq, reduceCtorEq, false_iff]
-      rintro ⟨rfl, h2, -⟩
-      rw [hp] at h2; cases h2
+    | some sec => simp [pure, Except.pure]
     | none =>
-      by_cases hc : s.contains '.'
-      · simp only [hc, ite_true, pure, Except.pure, Except.ok.injEq, Option.some.injEq,
-          TimeBound.entity.injEq]
-        constructor
-        · rintro rfl; exact ⟨rfl, hp, hc⟩
-        · rintro ⟨rfl, -, -⟩; rfl
-      · simp only [hc, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, reduceCtorEq, false_iff]
-        rintro ⟨rfl, -, h3⟩
-        exact hc h3
+      cases hc : cvEntityDomain TIME_BOUND_DOMAINS s with
+      | error m => simp [throw, throwThe, MonadExceptOf.throw]
+      | ok e' => simp [pure, Except.pure]
+
+/-- Entity ids given as thresholds and time bounds: the readers' entity case is exactly
+`cv.entity_domain` on the written text, over HA's domain lists, and a threshold is absent only
+when its key is absent. -/
+theorem entity_bounds_checked :
+    (∀ (domains : List String) (s e : String),
+      cvEntityDomain domains s = .ok e ↔
+        ∃ x d rest, s.splitOn "," = [x] ∧ cvEntityIdStr x.trim = .ok e ∧
+          e.splitOn "." = d :: rest ∧ domains.contains d = true)
+    ∧ (∀ (j : Json) (k e : String),
+      bound? j k = .ok (some (.entity e)) ↔
+        ∃ s, field? j k = some (.str s) ∧ parsePyFloatStr s = none ∧
+          cvEntityDomain NUMERIC_BOUND_DOMAINS s = .ok e)
+    ∧ (∀ (j : Json) (k e : String),
+      timeBound? j k = .ok (some (.entity e)) ↔
+        ∃ s, str? j k = some s ∧ Template.parseTimeSeconds s = none ∧
+          cvEntityDomain TIME_BOUND_DOMAINS s = .ok e)
+    ∧ (∀ (j : Json) (k : String), bound? j k = .ok none ↔ field? j k = none)
+    ∧ NUMERIC_BOUND_DOMAINS = ["input_number", "number", "sensor", "zone"]
+    ∧ TIME_BOUND_DOMAINS = ["input_datetime", "time", "sensor"] :=
+  ⟨cvEntityDomain_ok_iff, bound?_entity_iff, timeBound?_entity_iff, bound?_none_iff, rfl, rfl⟩
 
 /-! ### `compileTemplate`, `valueTemplate?` -/
 

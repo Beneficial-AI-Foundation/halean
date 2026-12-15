@@ -1,0 +1,62 @@
+# `max_exceeded` (re-review issue 12): the engine always logs a refused run at
+# warning, so only the default level is accepted (in any letter case). Every
+# other level Home Assistant knows, `silent` included, and every other value is
+# refused with the automation, which then stays in Home Assistant.
+# Not compared with Home Assistant: it runs the automations HALean refuses.
+differential: false
+differential_reason: "HA supports every max_exceeded level; HALean refuses all but warning"
+automations:
+  - {id: lvl_silent, mode: single, max_exceeded: silent, triggers: [{trigger: event, event_type: go}], actions: [{action: x.silent}]}
+  - {id: lvl_critical, mode: single, max_exceeded: critical, triggers: [{trigger: event, event_type: go}], actions: [{action: x.critical}]}
+  - {id: lvl_fatal, mode: single, max_exceeded: fatal, triggers: [{trigger: event, event_type: go}], actions: [{action: x.fatal}]}
+  - {id: lvl_error, mode: single, max_exceeded: error, triggers: [{trigger: event, event_type: go}], actions: [{action: x.error}]}
+  - {id: lvl_warn, mode: single, max_exceeded: warn, triggers: [{trigger: event, event_type: go}], actions: [{action: x.warn}]}
+  - {id: lvl_info, mode: single, max_exceeded: info, triggers: [{trigger: event, event_type: go}], actions: [{action: x.info}]}
+  - {id: lvl_debug, mode: single, max_exceeded: debug, triggers: [{trigger: event, event_type: go}], actions: [{action: x.debug}]}
+  - {id: lvl_notset, mode: single, max_exceeded: notset, triggers: [{trigger: event, event_type: go}], actions: [{action: x.notset}]}
+  - {id: lvl_junk, mode: single, max_exceeded: loud, triggers: [{trigger: event, event_type: go}], actions: [{action: x.junk}]}
+  - {id: lvl_number, mode: single, max_exceeded: 30, triggers: [{trigger: event, event_type: go}], actions: [{action: x.number}]}
+  - {id: lvl_null, mode: single, max_exceeded: null, triggers: [{trigger: event, event_type: go}], actions: [{action: x.null}]}
+  # accepted: the run limit is reached and the refusal is logged at warning
+  - {id: single_warning, alias: single_warning, mode: single, max_exceeded: warning, triggers: [{trigger: event, event_type: go}], actions: [{action: x.single}]}
+  - {id: queued_warning, alias: queued_warning, mode: queued, max: 2, max_exceeded: WARNING, triggers: [{trigger: event, event_type: go}], actions: [{action: x.queued}]}
+  - {id: parallel_default, alias: parallel_default, mode: parallel, max: 2, triggers: [{trigger: event, event_type: go}], actions: [{action: x.parallel}]}
+states: []
+expect_init:
+  - {type: unsupported, id: lvl_silent}
+  - {type: unsupported, id: lvl_critical}
+  - {type: unsupported, id: lvl_fatal}
+  - {type: unsupported, id: lvl_error}
+  - {type: unsupported, id: lvl_warn}
+  - {type: unsupported, id: lvl_info}
+  - {type: unsupported, id: lvl_debug}
+  - {type: unsupported, id: lvl_notset}
+  - {type: unsupported, id: lvl_junk}
+  - {type: unsupported, id: lvl_number}
+  - {type: unsupported, id: lvl_null}
+steps:
+  - at: 1
+    send: {type: event, event_type: go}
+    logs: true
+    expect:
+      - {type: automation_triggered, id: single_warning}
+      - {type: call_service, service: single}
+      - {type: automation_triggered, id: queued_warning}
+      - {type: call_service, service: queued}
+      - {type: automation_triggered, id: parallel_default}
+      - {type: call_service, service: parallel}
+  - at: 2
+    send: {type: event, event_type: go}
+    logs: true
+    expect:
+      - {type: log, level: warning, message: "single_warning: Already running"}
+      - {type: automation_triggered, id: queued_warning}
+      - {type: automation_triggered, id: parallel_default}
+      - {type: call_service, service: parallel}
+  - at: 3
+    send: {type: event, event_type: go}
+    logs: true
+    expect:
+      - {type: log, level: warning, message: "single_warning: Already running"}
+      - {type: log, level: warning, message: "queued_warning: Maximum number of runs exceeded"}
+      - {type: log, level: warning, message: "parallel_default: Maximum number of runs exceeded"}
