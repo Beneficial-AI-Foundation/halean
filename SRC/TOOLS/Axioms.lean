@@ -36,7 +36,10 @@ def audit : CommandElabM Unit := do
   let env ← getEnv
   let modules := env.header.moduleNames
   -- every source module is in the environment
-  let srcs := (← liftIO (sourceModules "CODE/HALean")) ++ (← liftIO (sourceModules "SPEC")) ++
+  -- SPEC/Challenge.lean and SPEC/Challenge/ are the VeriApps Challenge (claims stated with
+  -- `sorry`, checked by Lean's Comparator against the proofs), not part of any library.
+  let srcs := (← liftIO (sourceModules "CODE/HALean")) ++
+    ((← liftIO (sourceModules "SPEC")).filter (!(`SPEC.Challenge).isPrefixOf ·)) ++
     (← liftIO (sourceModules "PROOF"))
   let missing := srcs.filter (!modules.contains ·)
   unless missing.isEmpty do
