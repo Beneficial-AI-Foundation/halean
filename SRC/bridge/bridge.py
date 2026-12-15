@@ -47,6 +47,7 @@ import itertools
 import json
 import logging
 import os
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -145,6 +146,20 @@ class Engine:
         self.proc = await asyncio.create_subprocess_exec(
             str(self.path), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
         )
+
+    async def stop(self) -> None:
+        """Close the engine's pipes and wait for it, while the event loop is
+        still running (otherwise Python warns about unclosed transports)."""
+        proc, self.proc = self.proc, None
+        if proc is None:
+            return
+        if proc.stdin and not proc.stdin.is_closing():
+            proc.stdin.close()
+        try:
+            await asyncio.wait_for(proc.wait(), 2)
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
 
     async def send(self, msg: dict, required: bool = False) -> list[dict]:
         """One input, the engine's commands back. An input the engine rejects
@@ -350,58 +365,94 @@ async def main() -> None:
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-    automations = yaml.safe_load(args.automations.read_text()) or []
-    scripts = (yaml.safe_load(args.scripts.read_text()) or {}) if args.scripts else None
+    # one line, not a traceback, for the mistakes a first run makes
+    url, token = os.environ.get("HA_URL"), os.environ.get("HA_TOKEN")
+    if not url or not token:
+        raise SystemExit("set HA_URL (ws://<host>:8123/api/websocket) and HA_TOKEN "
+                         "(a long-lived access token) in the environment")
+    try:
+        automations = yaml.safe_load(args.automations.read_text()) or []
+        scripts = (yaml.safe_load(args.scripts.read_text()) or {}) if args.scripts else None
+    except (OSError, yaml.YAMLError) as e:
+        raise SystemExit(f"cannot read the configuration: {e}") from None
     engine = Engine(SCRIPT_ENGINE if scripts is not None else ENGINE)
-    await engine.start()
+    try:
+        await engine.start()
+    except OSError as e:
+        raise SystemExit(f"cannot start the engine {engine.path}: {e}") from None
+    try:
+        try:
+            ws = await websockets.connect(url, max_size=None)
+        except (OSError, TimeoutError, websockets.exceptions.WebSocketException) as e:
+            raise SystemExit(f"cannot reach Home Assistant at {url}: {_why(e)}") from None
+        try:
+            async with ws:
+                await _run(ws, engine, args, token, automations, scripts)
+        except websockets.exceptions.ConnectionClosed as e:
+            raise SystemExit(f"the connection to Home Assistant at {url} closed: {_why(e)}") from None
+    finally:
+        await engine.stop()
 
-    async with websockets.connect(os.environ["HA_URL"], max_size=None) as ws:
-        json.loads(await ws.recv())  # auth_required
-        await ws.send(json.dumps({"type": "auth", "access_token": os.environ["HA_TOKEN"]}))
-        auth = json.loads(await ws.recv())
-        if auth.get("type") != "auth_ok":
-            raise SystemExit(f"authentication failed: {auth}")
 
-        bridge = Bridge(ws, engine, args.dry_run, args.status_entity)
-        reader = asyncio.create_task(bridge.reader())
-        states = (await bridge.request({"type": "get_states"}))["result"]
-        config = (await bridge.request({"type": "get_config"})).get("result") or {}
-        # an automation (or script) the bridge cannot send as JSON is refused on
-        # its own, like one the engine reports `unsupported`: the others still run
-        not_sent: list[list[str]] = []
-        sent = protocol_automations(automations, not_sent)
-        init = {"type": "init", "automations": sent,
-                "states": [to_engine_state(s) for s in states], **now_fields(),
-                # HA's location, for the sun trigger
-                "location": {k: config.get(k) for k in ("latitude", "longitude", "elevation")}}
-        if scripts is not None:
-            init["scripts"] = protocol_scripts(scripts, not_sent)
-        for label, reason in not_sent:
-            _LOG.warning("%s stays in HA: %s", label, reason)
-        cmds = await engine.send(init, required=True)
-        await bridge.handle_cmds(cmds)
-        # what runs: what was sent, less what the engine reported `unsupported`
-        script_keys = set(scripts or {})
-        refused = [label for label, _ in not_sent if label not in script_keys] + [
-            str(c["id"]) for c in cmds if c["type"] == "unsupported" and c["id"] not in script_keys]
-        running = max(len(automations) - len(refused), 0)
-        await bridge.request({"type": "subscribe_events"})  # all events
-        if filters := mqtt_filters(automations, scripts):
-            await bridge.subscribe_mqtt(filters)
-        # HA's WebSocket API has no way to receive webhook requests (only to
-        # send one, `webhook/handle`), so webhook triggers never fire here
-        for a in automations:
-            if isinstance(a, dict) and _triggers(a, "webhook"):
-                _LOG.warning("%s has a webhook trigger, which the bridge cannot feed: keep it in HA",
-                             a.get("id", a.get("alias", "?")))
-        _LOG.info("engine running %d of %d automations%s", running, len(automations),
-                  f" (with {len(scripts)} scripts loaded)" if scripts is not None else "")
-        if refused:
-            _LOG.warning("not run by the engine, keep these on in HA: %s", ", ".join(refused))
-        bridge.announce(f"engine started with {running} of {len(automations)} automations"
-                        + (f"; not run: {', '.join(refused)}" if refused else ""))
-        await asyncio.gather(reader, bridge.ticker())
+def _why(e: BaseException) -> str:
+    if isinstance(e, ConnectionRefusedError):
+        return "connection refused"
+    if isinstance(e, TimeoutError):
+        return "timed out"
+    return str(e) or type(e).__name__
+
+
+async def _run(ws, engine: Engine, args, token: str, automations, scripts) -> None:
+    json.loads(await ws.recv())  # auth_required
+    await ws.send(json.dumps({"type": "auth", "access_token": token}))
+    auth = json.loads(await ws.recv())
+    if auth.get("type") != "auth_ok":
+        raise SystemExit(f"authentication failed: {auth}")
+
+    bridge = Bridge(ws, engine, args.dry_run, args.status_entity)
+    reader = asyncio.create_task(bridge.reader())
+    states = (await bridge.request({"type": "get_states"}))["result"]
+    config = (await bridge.request({"type": "get_config"})).get("result") or {}
+    # an automation (or script) the bridge cannot send as JSON is refused on
+    # its own, like one the engine reports `unsupported`: the others still run
+    not_sent: list[list[str]] = []
+    sent = protocol_automations(automations, not_sent)
+    init = {"type": "init", "automations": sent,
+            "states": [to_engine_state(s) for s in states], **now_fields(),
+            # HA's location, for the sun trigger
+            "location": {k: config.get(k) for k in ("latitude", "longitude", "elevation")}}
+    if scripts is not None:
+        init["scripts"] = protocol_scripts(scripts, not_sent)
+    for label, reason in not_sent:
+        _LOG.warning("%s stays in HA: %s", label, reason)
+    cmds = await engine.send(init, required=True)
+    await bridge.handle_cmds(cmds)
+    # what runs: what was sent, less what the engine reported `unsupported`
+    script_keys = set(scripts or {})
+    refused = [label for label, _ in not_sent if label not in script_keys] + [
+        str(c["id"]) for c in cmds if c["type"] == "unsupported" and c["id"] not in script_keys]
+    running = max(len(automations) - len(refused), 0)
+    await bridge.request({"type": "subscribe_events"})  # all events
+    if filters := mqtt_filters(automations, scripts):
+        await bridge.subscribe_mqtt(filters)
+    # HA's WebSocket API has no way to receive webhook requests (only to
+    # send one, `webhook/handle`), so webhook triggers never fire here
+    for a in automations:
+        if isinstance(a, dict) and _triggers(a, "webhook"):
+            _LOG.warning("%s has a webhook trigger, which the bridge cannot feed: keep it in HA",
+                         a.get("id", a.get("alias", "?")))
+    _LOG.info("engine running %d of %d automations%s", running, len(automations),
+              f" (with {len(scripts)} scripts loaded)" if scripts is not None else "")
+    if refused:
+        _LOG.warning("not run by the engine, keep these on in HA: %s", ", ".join(refused))
+    bridge.announce(f"engine started with {running} of {len(automations)} automations"
+                    + (f"; not run: {', '.join(refused)}" if refused else ""))
+    await asyncio.gather(reader, bridge.ticker())
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("stopped", file=sys.stderr)
+        sys.exit(130)

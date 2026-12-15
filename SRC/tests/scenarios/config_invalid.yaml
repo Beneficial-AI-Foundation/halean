@@ -50,6 +50,25 @@ automations:
   - id: from_and_not_from
     triggers: [{trigger: state, entity_id: light.k, from: "on", not_from: "off"}]
     actions: [{event: from_and_not_from}]
+  - id: bad_target     # a target entity_id that is no entity id, uuid or template
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{action: test.svc, target: {entity_id: "Not An Entity!"}}]
+  - id: bad_target_csv # one bad id in a comma-separated list
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{action: test.svc, target: {entity_id: "light.k, nodomain"}}]
+  - id: bad_target_key # a target knows only the five id keys
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{action: test.svc, target: {entity: light.k}}]
+  - id: bad_target_area # the other ids are texts
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{action: test.svc, target: {area_id: {a: 1}}}]
+  - id: bad_entity_id  # the action's own entity_id
+    triggers: [{trigger: event, event_type: go}]
+    actions: [{action: test.svc, entity_id: "Not An Entity!"}]
+  - id: list_target    # a list goes through `template_complex`, which takes any text: HA loads
+                       # it, and the call fails when it runs (no service call)
+    triggers: [{trigger: event, event_type: go2}]
+    actions: [{action: test.svc, target: {entity_id: ["Not An Entity!"]}}]
   - id: ok             # still runs
     mode: queued
     max: 2.0
@@ -70,8 +89,14 @@ expect_init:
   - {type: unsupported, id: mode_number}
   - {type: unsupported, id: to_and_not_to}
   - {type: unsupported, id: from_and_not_from}
+  - {type: unsupported, id: bad_target}
+  - {type: unsupported, id: bad_target_csv}
+  - {type: unsupported, id: bad_target_key}
+  - {type: unsupported, id: bad_target_area}
+  - {type: unsupported, id: bad_entity_id}
 steps:
   - {at: 1, send: {type: event, event_type: go}, expect: [{type: automation_triggered, id: max_warning}, {type: fire_event, event_type: max_warning}, {type: automation_triggered, id: ok}, {type: fire_event, event_type: ok}]}
   - {at: 2, set: [light.k, "on"], expect: []}
   - {at: 3, set: [sensor.n, "20"], expect: []}
   - {at: 45, send: {type: tick}, expect: []}
+  - {at: 46, send: {type: event, event_type: go2}, expect: [{type: automation_triggered, id: list_target}]}

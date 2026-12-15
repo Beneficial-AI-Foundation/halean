@@ -6,7 +6,8 @@
 #     bin/halean-automation[.exe]   automations (what the bridge runs)
 #     bin/halean-script[.exe]       automations + scripts (bridge --scripts)
 #     bridge/bridge.py, bridge/protocol.py
-#     README.txt
+#     README.txt                    (PowerShell commands in the Windows zip)
+#     LICENSE, NOTICE, LICENSES/    (Apache-2.0 asks for them in every copy)
 name: Binaries
 
 on:
@@ -62,6 +63,19 @@ jobs:
           mkdir -p "pkg/$name/bin" "pkg/$name/bridge" dist
           cp "SRC/LEAN/.lake/build/bin/halean-automation$ext" "SRC/LEAN/.lake/build/bin/halean-script$ext" "pkg/$name/bin/"
           cp SRC/bridge/bridge.py SRC/bridge/protocol.py "pkg/$name/bridge/"
+          cp LICENSE NOTICE "pkg/$name/"
+          cp -R LICENSES "pkg/$name/LICENSES"
+          if [[ "$TARGET" == windows-* ]]; then
+            run='  $env:HA_URL = "ws://homeassistant.local:8123/api/websocket"
+            $env:HA_TOKEN = "<long-lived access token>"
+            uv run bridge\bridge.py automations.yaml --dry-run'
+            shell="In PowerShell"
+          else
+            run='  HA_URL=ws://homeassistant.local:8123/api/websocket \
+            HA_TOKEN=<long-lived access token> \
+            uv run bridge/bridge.py automations.yaml --dry-run'
+            shell="In a shell"
+          fi
           cat > "pkg/$name/README.txt" <<EOF
           HALean $VERSION ($TARGET)
 
@@ -69,14 +83,14 @@ jobs:
           bin/halean-script$ext      the same engine with scripts
           bridge/bridge.py            connects the engine to a running Home Assistant
 
-          Run against your Home Assistant (needs Python 3.13+; uv installs the rest):
+          Run against your Home Assistant (needs Python 3.13+; uv installs the rest).
+          $shell, from this folder:
 
-            HA_URL=ws://homeassistant.local:8123/api/websocket \\
-            HA_TOKEN=<long-lived access token> \\
-            uv run bridge/bridge.py automations.yaml --dry-run
+          $run
 
           Without uv: pip install pyyaml "websockets>=13", then python bridge/bridge.py ...
           The bridge finds the engine in bin/ next to it.
+          Licence: Apache-2.0, see LICENSE, NOTICE and LICENSES/.
           Docs: https://github.com/Beneficial-AI-Foundation/halean
           EOF
           if [[ "$TARGET" == windows-* ]]; then
