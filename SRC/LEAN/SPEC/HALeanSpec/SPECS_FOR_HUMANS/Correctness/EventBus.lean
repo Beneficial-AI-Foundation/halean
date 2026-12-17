@@ -23,6 +23,7 @@ Starting from a new event bus, after any sequence of operations, every delivery 
 one-time delivery goes to a listener at most once, and a listener registered with a top-level
 `listen_once` receives at most one event of any kind, even when it is removed during delivery,
 fires its own event type again, or listens to all events.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.once_at_most_once : Prop :=
   (∀ (ops : List (Nat × Op)) (k : Nat),
@@ -42,6 +43,7 @@ Starting from a new event bus, once a listener has been unsubscribed by a top-le
 remove callback, the most recent one stored under that id), it receives nothing more and stays out
 of the listener table, whatever operations follow. (A listener unsubscribed by another listener
 while an event is being delivered still receives that event, as in Home Assistant.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.unsub_silent : Prop :=
   ∀ (ops : List (Nat × Op)) (now : Nat) (id et : String) (k : Nat) (hh : (run Bus.new ops).handles.lookup id = some (et, k)) (later : List (Nat × Op)),
@@ -56,6 +58,7 @@ namespace HALean.Core.EventBus
 /--PRIMARY SPEC
 Running the remove callback of listener `k`, in a table without repeated event types, leaves every
 other listener in the table.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.unsub_keeps_others : Prop :=
   ∀ (b : Bus) (et : String) (k : Nat) (x : Job),
@@ -72,6 +75,7 @@ except for the event types Home Assistant excludes from "all events" (`homeassis
 `state_reported`), which go only to the listeners of their type. A dispatch goes through that list
 in order, and firing an event from outside a delivery dispatches it first and then the events
 queued meanwhile.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.snapshot_match_all : Prop :=
   (∀ (t : Table) (et : String), et ≠ "homeassistant_close" → et ≠ "state_reported" →
@@ -111,6 +115,7 @@ most once and only under its own event type, in a table without repeated event t
 of the table for good: its number is never handed out again, and it receives no event in any
 operation that follows. (A listener whose remove callback another listener runs while an event is
 being delivered still receives that event, as in Home Assistant.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.unsub_gone : Prop :=
   ∀ {b : Bus} {et : String} {k : Nat} (_hk : k < b.nextKey)
@@ -130,6 +135,7 @@ Starting from a new event bus, a one-time listener (`listen_once`) that has rece
 out of the listener table for good, whatever operations follow: no listener in the table has its
 number, and that number is never handed out again. A listener registered with a top-level
 `listen_once` is out of the table for good as soon as it has received any event.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.once_leaves_table : Prop :=
   (∀ (ops : List (Nat × Op)) (k : Nat),

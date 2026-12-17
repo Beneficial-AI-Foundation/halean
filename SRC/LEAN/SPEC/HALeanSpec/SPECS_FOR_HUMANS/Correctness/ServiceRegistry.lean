@@ -21,6 +21,7 @@ namespace HALean.Core
 Service names are not case-sensitive for ASCII letters: after registering a service (for example
 `Light.Turn_On`), the registry reports that it has the service under every spelling with the same
 ASCII lower-case form. (Non-ASCII names are outside the model; the drivers refuse them.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.has_after_register : Prop :=
   ∀ (r : Registry) (d s d' s' : String) (svc : Service) (now : Millis) (hd : d'.toLower = d.toLower) (hs : s'.toLower = s.toLower),
@@ -35,6 +36,7 @@ After a service is removed, the registry reports that it does not have it under 
 differs only in ASCII letter case, and (for a registry whose names are all lower case) calling it
 fails with "service not found", fires no event and logs nothing. (Non-ASCII names are outside the
 model; the drivers refuse them.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.service_removed : Prop :=
   (∀ (r : Registry) (d s d' s' : String) (now : Millis) (hd : d'.toLower = d.toLower) (hs : s'.toLower = s.toLower),
@@ -52,6 +54,7 @@ For a registry whose names are all lower case, calling a registered service is r
 validation error, before any schema check, event or handler, when the caller asks for a response
 without waiting for the call to finish, when it asks for a response from a service that gives
 none, or when it does not ask for a response from a service that only works with one.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.service_return_response_rules : Prop :=
   (∀ (r : Registry) (hwf : r.WF) (a : CallArgs) (now : Millis) (svc : Service) (hl : r.lookup a.domain.toLower a.service.toLower = some svc) (hrr : a.returnResponse = true) (hb : a.blocking = false),
@@ -71,6 +74,7 @@ namespace HALean.Core
 Registering a service stores it under its ASCII lower-case names, and registering or removing one
 service leaves the entry of every service whose ASCII lower-case names differ unchanged. (Non-ASCII
 names are outside the model; the drivers refuse them.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.registry_frame : Prop :=
   (∀ (r : Registry) (d s : String) (svc : Service) (now : Millis),
@@ -89,6 +93,7 @@ namespace HALean.Core
 /--PRIMARY SPEC
 Registering or removing a service keeps every domain and service name in the registry in ASCII
 lower case (no letter A-Z). (Non-ASCII names are outside the model; the drivers refuse them.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.registry_names_lowercase : Prop :=
   (∀ (r : Registry) (d s : String) (svc : Service) (now : Millis) (hwf : r.WF),
@@ -108,6 +113,7 @@ from a service that gives none, and does ask for one from a service that only wo
 exactly one `call_service` event and returns what the handler's outcome gives: `None` for a call
 that does not wait, the handler's error for one that waits, `None` for one that waits without asking
 for a response, and the handler's dict for one that waits and asks for one.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.call_valid_reaches_handler : Prop :=
   (∀ (r : Registry) (_hwf : r.WF) (a : CallArgs) (now : Millis) (svc : Service)
@@ -138,6 +144,7 @@ exactly that error, writes no output, fires no `call_service` event and leaves t
 unchanged. This is stated for a call that carries its context and that the model supports. This
 holds for a call awaited anywhere in the core (by the driver, a script or a service handler), below
 the call-depth limit.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.hass_call_refused : Prop :=
   (∀ (now : Nat) (h : Hass) (a : CallArgs) (c : Context) (e : PyError),

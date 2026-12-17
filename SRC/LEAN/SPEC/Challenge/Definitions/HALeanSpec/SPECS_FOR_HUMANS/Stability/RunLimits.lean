@@ -80,11 +80,11 @@ namespace HALean.Automation
 open Lean
 
 /--PRIMARY SPEC
-When a top-level run of an automation finishes, for any reason (done, stopped, aborted, failed
-condition or error), it is no longer in the list of live runs when the engine is done finishing it:
+When the engine's finishing step is applied to a top-level run of an automation, with whatever
+outcome it is given, the run is no longer in the list of live runs when that step is done:
 answering a waiting caller and releasing the queue (which wakes the next queued run; it starts after
-this one is finished) do not bring it back, so a finished run never counts against `max` again.
-Runs stopped from outside (a `restart`, turning the automation off, a reload) are removed by the
+this one is finished) do not bring it back. What later steps do with the list is not part of this
+statement. Runs stopped from outside (a `restart`, turning the automation off, a reload) are removed by the
 stop step, which this row does not cover. This is stated for an engine without
 script entities whose run ids were all handed out by the engine, and it assumes that the engine's
 limit on nested handler calls is at least 1 (it is 10,000; the proofs treat it as an unknown
