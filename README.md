@@ -255,7 +255,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Environment=HA_URL=ws://homeassistant.local:8123/api/websocket
-EnvironmentFile=/etc/halean.env   # HA_TOKEN=..., readable by root only
+# /etc/halean.env holds HA_TOKEN=... and is readable by root only. systemd
+# allows no comment after a value, so keep comments on their own lines.
+EnvironmentFile=/etc/halean.env
 ExecStart=/usr/bin/uv run /opt/HALean/bridge/bridge.py /config/automations.yaml
 Restart=always
 RestartSec=10
