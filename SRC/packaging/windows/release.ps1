@@ -98,25 +98,61 @@ try {
     Copy-Item "$Root\SRC\bridge\bridge.py", "$Root\SRC\bridge\protocol.py" "$Dist\bridge"
     Copy-Item "$Root\LICENSE", "$Root\NOTICE" $Dist
     Copy-Item -Recurse "$Root\LICENSES" "$Dist\LICENSES"
+    Copy-Item -Recurse "$Root\SRC\packaging\examples" "$Dist\examples"
     $readme = @'
 HALean (windows-x86_64)
 
-bin\halean-automation.exe  the Lean automation engine (JSON lines on stdin/stdout)
-bin\halean-script.exe      the same engine with scripts
+HALean runs your Home Assistant automations in an engine written in Lean, next
+to Home Assistant. It is a proof of concept: start with a dry run.
+
+bin\halean-automation.exe  the automation engine (JSON lines on stdin/stdout)
+bin\halean-script.exe      the same engine with scripts (--scripts)
 bridge\bridge.py           connects the engine to a running Home Assistant
+examples\                  a sample automations.yaml and a recorded engine input
 
-The engine does nothing on its own: it needs a running Home Assistant and a
-long-lived access token. Run the bridge against your Home Assistant (needs
-Python 3.13+; uv installs the rest). In PowerShell, from this folder:
+You need a running Home Assistant, a long-lived access token of an admin user,
+and Python 3.13 or later; uv installs the rest. The bridge finds the engine in
+bin\ next to it. Without uv: python -m venv venv, then venv\Scripts\pip install
+pyyaml "websockets>=13" tzdata, and use venv\Scripts\python instead of uv run.
 
-  $env:HA_URL = "ws://homeassistant.local:8123/api/websocket"
-  $env:HA_TOKEN = "<long-lived access token>"
-  uv run bridge\bridge.py automations.yaml --dry-run
+1. Dry run: the bridge loads your automations and only logs the service calls
+   it would make. In PowerShell, from this folder (the second line waits for
+   you to paste the token and press Enter; it is not shown):
 
-Without uv: pip install pyyaml "websockets>=13" tzdata, then python bridge\bridge.py ...
-The bridge finds the engine in bin\ next to it.
-When Home Assistant restarts, the bridge connects again by itself and starts over.
-Docs: https://github.com/Beneficial-AI-Foundation/halean
+     $env:HA_URL = "ws://homeassistant.local:8123/api/websocket"
+     $t = Read-Host -AsSecureString "Long-lived access token"
+     $env:HA_TOKEN = [Net.NetworkCredential]::new('', $t).Password
+     uv run bridge\bridge.py C:\path\to\automations.yaml --dry-run
+
+   At start it logs "engine running N of M automations" and names each one it
+   does not run ("... stays in HA: <reason>"): keep those on in Home Assistant.
+   Leave it running for a while and check the log for errors at run time. An
+   automation that logs errors there (for example one whose template uses
+   upper or lower on accented text) does not work in HALean; to keep it in
+   Home Assistant, give it initial_state: true (the bridge leaves those in HA).
+
+2. For each automation the engine runs, turn Home Assistant's own copy off
+   (automation.turn_off) so it does not run twice. Then start the bridge
+   without --dry-run. --scripts scripts.yaml runs those scripts in the engine
+   too (remove them from Home Assistant's scripts.yaml); --status-entity
+   input_text.<name> shows the engine's activity in Home Assistant.
+
+3. When Home Assistant restarts, the bridge connects again by itself and starts
+   over.
+
+To stop using HALean, stop the bridge, turn Home Assistant's copies of the
+automations back on, and put back any scripts you moved out of scripts.yaml.
+
+The token gives full access to your Home Assistant: keep it out of
+automations.yaml, shared scripts and files others can read.
+
+To see the engine work without Home Assistant, give it the sample input; it
+writes one reply line per input line:
+
+     Get-Content examples\door.jsonl | bin\halean-automation.exe
+
+Source and full documentation (supported automations, known gaps):
+https://github.com/Beneficial-AI-Foundation/halean
 '@
     [IO.File]::WriteAllText("$Dist\README.txt", ($readme -replace "`r`n", "`n") + "`n")
 
