@@ -3,7 +3,7 @@ open HALean HALean.Script
 open Lean (Json)
 
 /-- The version `--version` prints: `version` in `SRC/LEAN/lakefile.toml` (keep them equal). -/
-def VERSION : String := "0.1.0"
+def VERSION : String := "0.1.0-poc.7"
 
 /-- One output line: `Json.compress`, except that a number whose fractional part is zero keeps
 it (`43.0`, not `43`). Lean's printer drops it. The engine's numbers with a positive exponent
