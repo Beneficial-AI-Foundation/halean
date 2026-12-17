@@ -44,6 +44,10 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bridge"))
 from protocol import protocol_automations, protocol_scripts  # noqa: E402
+# this folder, for run_scenarios: the embedded Python of the Windows release build
+# (release.ps1, python312._pth) puts no script folder on sys.path
+sys.path.append(str(ROOT / "tests"))
+from run_scenarios import raw_io_failures  # noqa: E402
 
 ENGINE = ROOT / "LEAN" / ".lake" / "build" / "bin" / "halean-script"
 SCENARIOS = sorted((ROOT / "tests" / "script_scenarios").glob("*.yaml"))
@@ -174,7 +178,12 @@ def main() -> int:
         for msg in fails:
             print(msg)
         bad += bool(fails)
-    print(f"\n{len(SCENARIOS) - bad}/{len(SCENARIOS)} script scenarios passed")
+    fails = raw_io_failures(ENGINE, "halean-script", scripts=True)
+    print(f"{'PASS' if not fails else 'FAIL'}  (raw input and output)")
+    for msg in fails:
+        print(msg)
+    bad += bool(fails)
+    print(f"\n{len(SCENARIOS) + 1 - bad}/{len(SCENARIOS) + 1} script scenarios passed")
     return 1 if bad else 0
 
 

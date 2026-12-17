@@ -18,6 +18,7 @@ running Home Assistant (see README, "Next steps").
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -137,6 +138,41 @@ def compare(sc: dict, expects: list, logs: list[bool], outs: list[dict]) -> list
     return failures
 
 
+def raw_io_failures(engine: Path, name: str, scripts: bool = False) -> list[str]:
+    """What the scenarios cannot see, on the engine's raw text: every input
+    line gets exactly one reply line (an empty line and a line that is not
+    JSON get an `error` line that says so), a float whose fraction is zero
+    keeps it (`43.0`, as HA sends it; an int stays an int), and `--version`,
+    `--help` and an unknown argument. `scripts`: the engine is halean-script."""
+    auto = {"id": "f", "triggers": [{"trigger": "event", "event_type": "go"}],
+            "actions": [{"event": "out", "event_data": {
+                "a": "{{ states('sensor.t') | float * 2 }}", "b": "{{ 7 // 2 }}"}}]}
+    init = {"type": "init", "now": T0, "tz": 0, "states": [state("sensor.t", "21.5")],
+            "automations": protocol_automations([auto])}
+    init.update({"scripts": []} if scripts else {"location": LOCATION})
+    go = {"type": "event", "event_type": "go", "data": {}, "now": T0 + 1000, "tz": 0}
+    text = "\n".join([json.dumps(init), "", "not json", json.dumps(go)]) + "\n"
+    out = subprocess.run([str(engine)], input=text, capture_output=True, text=True).stdout.splitlines()
+    fails = []
+    if len(out) != 4:
+        fails.append(f"  4 input lines, {len(out)} reply lines: {out}")
+    else:
+        if '"type":"error"' not in out[1] or "empty input line" not in out[1]:
+            fails.append(f"  empty line: {out[1]}")
+        if '"type":"error"' not in out[2] or "input line is not valid JSON" not in out[2]:
+            fails.append(f"  not JSON: {out[2]}")
+        if '"data":{"a":43.0,"b":3}' not in out[3]:
+            fails.append(f"  floats: want \"a\":43.0 and \"b\":3 in {out[3]}")
+    # the version it prints is the one in lakefile.toml
+    version = re.search(r'^version = "([^"]+)"', (ROOT / "LEAN" / "lakefile.toml").read_text(), re.M)[1]
+    for args, code, start in ((["--version"], 0, f"{name} {version}\n"), (["--help"], 0, "usage: " + name),
+                              (["--no-such-option"], 2, None)):
+        p = subprocess.run([str(engine), *args], input="", capture_output=True, text=True)
+        if p.returncode != code or (start is not None and not p.stdout.startswith(start)):
+            fails.append(f"  {' '.join(args)}: exit {p.returncode}, output {p.stdout[:80]!r}")
+    return fails
+
+
 def main() -> int:
     files = sorted((ROOT / "tests" / "scenarios").glob("*.yaml"))
     bad = 0
@@ -146,7 +182,12 @@ def main() -> int:
         for msg in fails:
             print(msg)
         bad += bool(fails)
-    print(f"\n{len(files) - bad}/{len(files)} scenarios passed")
+    fails = raw_io_failures(ENGINE, "halean-automation")
+    print(f"{'PASS' if not fails else 'FAIL'}  (raw input and output)")
+    for msg in fails:
+        print(msg)
+    bad += bool(fails)
+    print(f"\n{len(files) + 1 - bad}/{len(files) + 1} scenarios passed")
     return 1 if bad else 0
 
 
