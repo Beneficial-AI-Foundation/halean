@@ -31,6 +31,7 @@ is about deliveries only: a listener's own actions, such as a service call it ma
 its errors can be logged, before the next listener receives the event; the events they fire wait in
 the bus's queue, and a coroutine listener's steps after it first suspends run later, in its task.)
 The driver's `set` operation is that action at the core's fuel.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.set_delivers_first : Prop :=
   -- (A) any state write when nothing is dispatching, whatever its context argument

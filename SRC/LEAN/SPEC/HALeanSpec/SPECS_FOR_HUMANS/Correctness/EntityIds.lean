@@ -72,8 +72,7 @@ removed, passes `cv.entity_id`, so it is ASCII text and is lower-cased, and whos
 the allowed ones (`input_number`, `number`, `sensor` or `zone` for a threshold; `input_datetime`,
 `time` or `sensor` for a time bound); the bound is that lower-cased id. Home Assistant also strips
 other white space, such as a no-break space; HALean refuses such an id. A threshold counts as absent
-only when its key is absent: an explicit `null` is refused. A disabled `numeric_state` condition's
-thresholds are not read. (Tested, not proved: that the decoders call these readers, that a
+only when its key is absent: an explicit `null` is refused. (Tested, not proved: that the decoders call these readers, that a
 condition with no threshold or no time key is refused, and the same check on a time trigger's `at`.)
 -/
 def _root_.HALeanSpec.entity_bounds_checked : Prop :=

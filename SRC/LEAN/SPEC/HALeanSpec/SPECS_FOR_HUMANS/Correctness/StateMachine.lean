@@ -29,6 +29,7 @@ on a `partial` function) finds equal; that identical attributes always compare e
 proved. A write given no context also uses up a fresh context id. This is stated on
 `async_set_internal`; `hass.states.async_set` reaches it with the lower-cased id and `attributes or
 {}`.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.set_same_only_reports : Prop :=
   (∀ (sm : StateMachine) (eid st : String) (attrs : Option Json) (ctx : Option Context) (now : Int)
@@ -47,6 +48,7 @@ open Lean
 /--PRIMARY SPEC
 Successfully setting the state of one entity stores that entity and leaves every other entity
 unchanged. Through `async_set` the entity is stored under its lower-case id.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.set_frame : Prop :=
   (∀ (sm sm' : StateMachine) (eid st : String) (attrs : Option Json) (force : Bool) (ctx : Option Context) (now : Int) (evs : List SMEvent) (h : sm.asyncSetInternal eid st attrs force ctx now = .ok (sm', evs)),
@@ -62,6 +64,7 @@ open Lean
 After successfully setting an entity, the known entity ids are the previous ones plus that id (in
 lower case). After successfully removing an entity, they are the previous ones minus that id (in
 lower case).
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.entity_ids_set_and_removed : Prop :=
   ((∀ (sm sm' : StateMachine) (eid st : String) (attrs : Option Json) (force : Bool) (ctx : Option Context) (now : Int) (evs : List SMEvent) (h : sm.asyncSetInternal eid st attrs force ctx now = .ok (sm', evs)) (x : String),
@@ -81,6 +84,7 @@ they were added, each paired with its stored state. Setting a new entity adds it
 the end, setting an existing one keeps its place, and removing one deletes it in place; for an ASCII
 domain, `async_entity_ids(domain)` and `async_all(domain)` give these lists for the lower-cased
 domain. (Non-ASCII domains are outside the model, which refuses them as unsupported.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.domain_entity_ids_exact : Prop :=
   ((∀ (sm : StateMachine) (d x : String),
@@ -110,6 +114,7 @@ open Lean
 
 /--PRIMARY SPEC
 After an entity (given in lower case) is successfully removed, looking it up finds nothing.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.remove_then_get_none : Prop :=
   ∀ (sm sm' : StateMachine) (eid : String) (ctx : Option Context) (now : Int) (b : Bool) (evs : List SMEvent) (hlow : lowerAscii eid = eid) (h : sm.asyncRemove eid ctx now = .ok (b, sm', evs)),
@@ -122,6 +127,7 @@ open Lean
 
 /--PRIMARY SPEC
 After an entity id (lower-case ASCII) is successfully reserved, it is reported as not available.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.reserve_then_unavailable : Prop :=
   ∀ (sm sm' : StateMachine) (eid : String) (hasc : isAscii eid = true) (hlow : lowerAscii eid = eid) (h : sm.asyncReserve eid = .ok sm'),
@@ -140,6 +146,7 @@ attributes are the given ones (`attributes or {}`), unless the old attributes we
 HALean's model of Python equality (`attrsEq`, built on a `partial` function) finds them equal. (This
 assumes the stored attributes are dicts, which holds in every machine built from the empty one by
 `async_set`, `async_remove` and `async_reserve`.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.set_then_get : Prop :=
   (∀ (sm sm' : StateMachine) (eid : String) (v : HALean.Template.Value) (st : String) (attrs : Option Json)
@@ -174,6 +181,7 @@ open Lean
 
 /--PRIMARY SPEC
 `async_remove` succeeds on every ASCII entity id, whether or not the entity exists.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.remove_succeeds : Prop :=
   ∀ (sm : StateMachine) (eid : String) (ctx : Option Context) (now : Int),
@@ -188,6 +196,7 @@ open Lean HALean.Template
 Setting an entity to the state it already has, without forcing an update (`force_update`), never
 moves its "last changed" time, whatever happens to its attributes. This holds for `async_set`,
 which looks the entity up by its lower-case id.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.set_same_state_keeps_last_changed : Prop :=
   (∀ (sm sm' : StateMachine) (eid st : String) (attrs : Option Json) (ctx : Option Context) (now : Int) (o : State) (evs : List SMEvent) (hold : sm.lookup eid = some o) (hst : o.state = st) (h : sm.asyncSetInternal eid st attrs false ctx now = .ok (sm', evs)),
@@ -203,6 +212,7 @@ open Lean HALean.Template
 A forced `async_set` (`force_update`) is always a change: it fires exactly one event,
 `state_changed`, and the stored state's last-changed and last-updated times are the time of the
 write.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.force_changes : Prop :=
   ∀ (sm sm' : StateMachine) (eid : String) (v : HALean.Template.Value) (attrs : Option Json) (ctx : Option Context)
@@ -221,6 +231,7 @@ A successful `async_set` fires exactly one event, at the write's time, with the 
 the next fresh one). It is `state_reported` only for an unforced write of the state the entity
 already has; otherwise it is `state_changed`, carrying the old state and the state now stored under
 the lower-case id.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.set_fires_its_event : Prop :=
   ∀ (sm sm' : StateMachine) (eid : String) (v : Value) (attrs : Option Json) (force : Bool)
@@ -241,6 +252,7 @@ open Lean HALean.Template
 /--PRIMARY SPEC
 For a lower-case ASCII id, `async_available` is true exactly when the id is neither stored nor
 reserved; reserving succeeds exactly when it is available, and changes no stored state.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.reserve_available_exact : Prop :=
   ∀ (sm : StateMachine) (eid : String), HALean.Core.isAscii eid = true → lowerAscii eid = eid →

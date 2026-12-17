@@ -30,6 +30,7 @@ nothing and raise the error to the caller; and a service call whose `entity_id` 
 the called domain and that names no device, area, floor or label (HALean refuses those targets as
 unsupported), once the schema has accepted its data (`helpers_call_bridge`), runs that service's
 handler on it.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.input_number_stays_in_range : Prop :=
   (∀ {e e' : Entity} {v : Float} (h : setValue e v = .ok e'),
@@ -72,6 +73,7 @@ writes the new entity, on an error it leaves the entity unchanged and writes not
 call whose `entity_id` names one entity of the called domain and that names no device, area, floor
 or label (HALean refuses those targets as unsupported), once the schema has accepted its data
 (`helpers_call_bridge`), runs that service's handler on it.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.input_select_keeps_valid_option : Prop :=
   (∀ {e e' : Entity} {o : String} (h : selectOption e o = .ok e'),
@@ -114,6 +116,7 @@ meets the second condition. (That the schema refuses an empty option list,
 and that setup creates each helper this way, are tested, not proved.) Whenever the current option is
 among the options, the helper's state is that option (so it is `unknown` only when an option is
 itself named `unknown`); it never falls back to `unknown`.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.input_select_create_valid : Prop :=
   (((∀ (cfg : InputSelect.Config) (last : Option String) (hne : cfg.options ≠ []) (hi : ∀ i, cfg.initial = some i → i ∈ cfg.options),
@@ -130,6 +133,7 @@ def _root_.HALeanSpec.input_select_create_valid : Prop :=
 /--PRIMARY SPEC
 An input_select whose settings give an initial option starts on that option, whether or not a
 previous state is restored.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.input_select_starts_at_initial : Prop :=
   ∀ (cfg : Config) (last : Option String) (i : String), cfg.initial = some i → (Entity.create cfg last).current = i
@@ -150,6 +154,7 @@ from `set_value` leaves the counter unchanged; and a service call whose `entity_
 of the called domain and that names no device, area, floor or label (HALean refuses those targets as
 unsupported), once the schema has accepted its data (`helpers_call_bridge`), runs that service's
 handler on it.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.counter_stays_in_bounds : Prop :=
   (∀ (e : Entity) (hc : e.cfg.Consistent),
@@ -190,6 +195,7 @@ creating a timer and kept by every service and by the callback; a timer at rest 
 callback due. A service call whose `entity_id` names one entity of the called domain and that names
 no device, area, floor or label (HALean refuses those targets as unsupported), once the schema has
 accepted its data (`helpers_call_bridge`), runs that service's handler on it.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.timer_idle_after_cancel : Prop :=
   (∀ (e : Entity), HALeanSpec.TimerAtRest (toIdle e) ∧ (toIdle e).cfg = e.cfg)
@@ -220,6 +226,7 @@ of another domain that is due finishes, exactly as its scheduled callback finish
 service of a domain that is set up, that passes validation and that HALean does not report as
 unsupported, ends with a clock tick, and on that call such a timer does finish). In particular
 `entity_id: all` does not reach entities of other domains.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.helpers_call_stays_in_domain : Prop :=
   (∀ (h h' : Helpers) (d s : String) (data : List (String × Value)) (now : Int)
@@ -252,6 +259,7 @@ whole number for counter, an `option` is text), and writes the result when it su
 when it fails; and a service call whose `entity_id` names one entity of the called domain and that
 names no device, area, floor or label (HALean refuses those targets as unsupported), once the schema
 has accepted its data (`helpers_call_bridge`), runs that service's handler on it.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.helper_service_effects : Prop :=
   ((∀ (e : InputNumber.Entity) (v : Float), ¬ (v < e.cfg.min) → ¬ (v > e.cfg.max) →
@@ -329,6 +337,7 @@ functions and write the new state, and a service call whose `entity_id` names on
 called domain and that names no device, area, floor or label (HALean refuses those targets as
 unsupported), once the schema has accepted its data (`helpers_call_bridge`), runs that service's
 handler on it.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.input_boolean_services : Prop :=
   (∀ (e : Entity),
@@ -363,6 +372,7 @@ domain. Such a call (`Helpers.call`), once the schema has accepted its data, lea
 does not select unchanged, except that a timer that is due may finish, exactly as its scheduled
 callback finishes it. (That the call runs the handler on each entity it selects, once, is tested,
 not proved.)
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.selectTargets_all_in_domain : Prop :=
   (∀ (ids : List String) (i : Nat), i ∈ selectTargets ids .all → ids[i]? ≠ some "")

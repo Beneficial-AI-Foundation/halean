@@ -33,6 +33,7 @@ with `MultipleInvalid` when the schema finds the data invalid (data outside the 
 outside ASCII for a check that reads text, is refused as `unsupported` instead; that case is not
 covered here). That a schema applies these checks to its fields, and that the equality makes `True`
 a member of `[1]`, is tested, not proved.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.schema_in_not_in_exact : Prop :=
   ((∀ (c : List Value) (v w : Value),
@@ -58,6 +59,7 @@ is compared by its exact value); the same holds for a float maximum, a whole-num
 float value, and a float bound with a whole-number value (finite floats in mixed comparisons), and
 with two bounds each is checked as if it were alone. `async_call` runs the handler on what the
 service's schema returns; that the schema applies this check to the field is tested, not proved.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.schema_range_enforced : Prop :=
   (((∀ (mn mx : Option Value) (minIncl maxIncl : Bool) (v w : Value) (hb : mn.isSome ∨ mx.isSome) (h : checkRange mn mx minIncl maxIncl v = .ok w),
@@ -121,6 +123,7 @@ open HALean.Template
 The conversion to a whole number (`Coerce(int)`) gives a whole number for every value it accepts,
 and `async_call` runs the handler on what the service's schema returns. That the schema runs this
 conversion on the field is tested, not proved.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.schema_coerce_int_gives_int : Prop :=
   (∀ (v w : Value) (h : checkCoerce .int v = .ok w),
@@ -140,6 +143,7 @@ A field checked as a network port is accepted only when it reads as a whole numb
 read by Python's `int()` grammar, and a float comes out as its exact value. `async_call` runs the
 handler on what the service's schema returns; that the schema applies this check to the field is
 tested, not proved.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.schema_port_range : Prop :=
   (((∀ (v w : Value) (h : checkPort v = .ok w),
@@ -164,6 +168,7 @@ open HALean.Template
 /--PRIMARY SPEC
 The "make it a list" step of a service-call schema always produces a list, whatever value it is
 given.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.schema_ensure_list : Prop :=
   ∀ (v : Value),
@@ -181,6 +186,7 @@ grammar (whitespace, a sign, digits with single underscores; at most 4,300 digit
 truncated toward zero (NaN and infinities are refused). Text that contains a character outside
 ASCII, or a vertical tab, a form feed or one of the `\x1c`-`\x1f` separators, is outside the model
 and is refused as unsupported; dictionaries and other values are refused.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.coerce_int_value : Prop :=
   (((∀ i : Int, checkCoerce .int (.int i) = .ok (.int i))
@@ -212,6 +218,7 @@ open HALean.Template
 /--PRIMARY SPEC
 The "make it a list" step turns `None` into the empty list, keeps a list as it is and wraps
 anything else in a one-element list.
+The shipped programs `halean-automation` and `halean-script` do not contain or run this code.
 -/
 def _root_.HALeanSpec.ensure_list_keeps_data : Prop :=
   ensureList Value.none = Value.list []

@@ -1,0 +1,25 @@
+# Case changes on non-ASCII text inside an automation (Python's full Unicode case
+# mapping: one letter may become two, and a capital sigma at the end of a word
+# lower-cases to its final form).
+automations:
+  - id: shout
+    triggers: [{trigger: event, event_type: room}]
+    actions:
+      - event: shouted
+        event_data:
+          upper: "{{ trigger.event.data.room | upper }}"
+          lower: "{{ trigger.event.data.room | lower }}"
+          title: "{{ trigger.event.data.room | title }}"
+          capitalize: "{{ trigger.event.data.room | capitalize }}"
+          method: "{{ trigger.event.data.room.upper() }} {{ trigger.event.data.room.title() }}"
+steps:
+  - {at: 1, send: {type: event, event_type: room, data: {room: "küche straße"}},
+     expect: [{type: automation_triggered, id: shout},
+              {type: fire_event, event_type: shouted,
+               data: {upper: "KÜCHE STRASSE", lower: "küche straße", title: "Küche Straße",
+                      capitalize: "Küche straße", method: "KÜCHE STRASSE Küche Straße"}}]}
+  - {at: 2, send: {type: event, event_type: room, data: {room: "ΟΔΌΣ ÉCOLE"}},
+     expect: [{type: automation_triggered, id: shout},
+              {type: fire_event, event_type: shouted,
+               data: {upper: "ΟΔΌΣ ÉCOLE", lower: "οδός école", title: "Οδός École",
+                      capitalize: "Οδός école", method: "ΟΔΌΣ ÉCOLE Οδός École"}}]}

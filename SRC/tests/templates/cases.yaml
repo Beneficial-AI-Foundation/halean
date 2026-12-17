@@ -169,6 +169,12 @@
 - {template: "{{ 'a,b,,c'.split(',') }} {{ ' x  y '.split() }} {{ 'a b c'.split(' ', 1) }}"}
 - {template: "{{ 'Hello'.startswith('He') }} {{ 'Hello'.endswith(('x', 'lo')) }} {{ ' hi '.strip() }}"}
 - {template: "{{ 'abc'.upper() }} {{ 'a_b'.replace('_', ' ') }}"}
+# case changes on non-ASCII text: CPython's full case mapping (SRC/TOOLS/gen_case_tables.py)
+- {template: "{{ 'Straße' | upper }} {{ 'ÉCOLE İstanbul' | lower }} {{ 'ǆemal ŉ' | capitalize }} {{ 'ﬁn de siècle' | upper }}"}
+- {template: "{{ 'ΟΔΌΣ ΟΔΌΣ' | lower }} {{ 'Σ' | lower }} {{ 'ΑΣ.Α ΑΣ\u0301' | lower }} {{ 'ΟΔΌΣ' | capitalize }}"}
+- {template: "{{ 'élan vital-ça (ñu) ßa' | title }} {{ 'ΟΔΌΣ ΣΟΦΌΣ' | title }} {{ 'a\u00a0é\u3000ü' | title }}"}
+- {template: "{{ 'straße ǆ élan o\u02bcneil ΑΣ\u02bc ΟΔΌΣ'.title() }} {{ 'ßa ΟΔΌΣ'.capitalize() }} {{ 'ǅ ŉ ß'.upper() }} {{ 'İ Σ ΑΣ'.lower() }}"}
+- {template: "{{ ['é', 'É', 'ß'] | map('upper') | join(',') }} {{ 'a\x0bb c' | title }}"}
 - {template: "{{ 'abcdef'[1:4] }} {{ [1, 2, 3, 4][::2] }} {{ 'abc'[::-1] }} {{ [1, 2, 3][-1] }}"}
 - {template: "{{ {'a': 1}.get('a') }} {{ {'a': 1}.get('b', 2) }} {{ {'a': 1}['a'] }} {{ {'a': 1}.a }}"}
 - {template: "{{ [1, 2][5] }}"}

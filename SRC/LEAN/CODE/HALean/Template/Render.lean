@@ -24,6 +24,7 @@ import CODE.HALean.Template.DateParse
 import CODE.HALean.Core.State
 import CODE.HALean.Template.ParseTime
 import CODE.HALean.Template.CvBoolean
+import CODE.HALean.Template.Case
 open Lean
 
 namespace HALean.Template
@@ -882,7 +883,7 @@ def cmpOp (ctx : Ctx) (op : String) (a b : Value) : R Bool := do
   | "notin" => do pure (!(← containsV ctx b a))
   | _ => throw s!"unknown comparison {op}"
 
-/-! ## Python str methods (ASCII only: anything else is rejected) -/
+/-! ## Python str methods (the predicates are ASCII only: anything else is rejected) -/
 
 def asciiOnly (fn : String) (s : String) : R Unit :=
   if s.toList.all (fun (c : Char) => c.toNat < 128) then pure () else throw s!"{fn} on non-ASCII text is not supported by HALean"
@@ -903,6 +904,21 @@ def pyCapitalize (s : String) : String :=
   match s.toList with
   | [] => ""
   | c :: cs => String.ofList (c.toUpper :: cs.map Char.toLower)
+
+def isAsciiText (s : String) : Bool := s.toList.all (fun (c : Char) => c.toNat < 128)
+
+/-- `str.lower()`. ASCII text takes the short path; other text goes through
+CPython's Unicode case mapping (`Case.lean`). -/
+def strLower (s : String) : String := if isAsciiText s then s.toLower else pyLowerU s
+
+/-- `str.upper()` -/
+def strUpper (s : String) : String := if isAsciiText s then s.toUpper else pyUpperU s
+
+/-- `str.title()` -/
+def strTitle (s : String) : String := if isAsciiText s then pyTitle s else pyTitleU s
+
+/-- `str.capitalize()` -/
+def strCapitalize (s : String) : String := if isAsciiText s then pyCapitalize s else pyCapitalizeU s
 
 /-- `str.isspace()`: what `str.strip()` and `str.split()` treat as whitespace
 (all of Unicode, `pyIsSpace`). -/
@@ -1176,11 +1192,10 @@ def attrPath (ctx : Ctx) (x : Value) (parts : List Value) (dflt : Option Value :
       | .undef _, some d => (match d with | .none => r | d => d)
       | r, _ => r)) x
 
-/-- `jinja2.filters.ignore_case`. `str.lower()` is exact for ASCII only, so
-lower-casing other text is an error. -/
+/-- `jinja2.filters.ignore_case`: `str.lower()` of a text. -/
 def ignoreCase (v : Value) : R Value :=
   match v with
-  | .str s => do asciiOnly "lower" s; pure (.str s.toLower)
+  | .str s => pure (.str (strLower s))
   | v => pure v
 
 /-- `make_attrgetter(environment, attribute, postprocess=ignore_case if not
@@ -1788,10 +1803,10 @@ partial def strMethod (m : String) (s : String) (a : Args) : R Value := do
     | some (.bool b) => pure (if b then 1 else 0)
     | some x => throw s!"TypeError: slice indices must be integers or None or have an __index__ method, not {typeName x}"
   match m with
-  | "str.lower" => asciiOnly "lower" s; pure (.str s.toLower)
-  | "str.upper" => asciiOnly "upper" s; pure (.str s.toUpper)
-  | "str.title" => asciiOnly "title" s; pure (.str (pyTitle s))
-  | "str.capitalize" => asciiOnly "capitalize" s; pure (.str (pyCapitalize s))
+  | "str.lower" => pure (.str (strLower s))
+  | "str.upper" => pure (.str (strUpper s))
+  | "str.title" => pure (.str (strTitle s))
+  | "str.capitalize" => pure (.str (strCapitalize s))
   | "str.strip" => pure (.str (pyStrip s (← optStr 0 "chars") true true))
   | "str.lstrip" => pure (.str (pyStrip s (← optStr 0 "chars") true false))
   | "str.rstrip" => pure (.str (pyStrip s (← optStr 0 "chars") false true))
@@ -1886,16 +1901,19 @@ partial def applyFilter (ctx : Ctx) (n : String) (v : Value) (a : Args) : R Valu
     match v with
     | .undef _ => pure dflt
     | v => if boolean && !truthy v then pure dflt else pure v
-  | "lower" => do let s ← strOf v; asciiOnly "lower" s; pure (.str s.toLower)
-  | "upper" => do let s ← strOf v; asciiOnly "upper" s; pure (.str s.toUpper)
-  | "capitalize" => do let s ← strOf v; asciiOnly "capitalize" s; pure (.str (pyCapitalize s))
+  | "lower" => do let s ← strOf v; pure (.str (strLower s))
+  | "upper" => do let s ← strOf v; pure (.str (strUpper s))
+  | "capitalize" => do let s ← strOf v; pure (.str (strCapitalize s))
   | "title" =>
     -- jinja's do_title capitalises words split on spaces, brackets and braces
-    do let s ← strOf v; asciiOnly "title" s
+    -- (`_word_beginning_split_re`; `\s` is `str.isspace`)
+    do let s ← strOf v
+       let isDelim := fun (c : Char) => isPyWs c || "-([{<".contains c
+       if !isAsciiText s then return .str (jinjaTitleU isDelim s)
        let mut out := ""
        let mut start := true
        for c in s.toList do
-         if c.isWhitespace || "-([{<".contains c then out := out.push c; start := true
+         if isDelim c then out := out.push c; start := true
          else if start then out := out.push c.toUpper; start := false
          else out := out.push c.toLower
        pure (.str out)

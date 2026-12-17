@@ -395,15 +395,18 @@ Some values are reachable but not modelled yet (`last_reported`, `tzinfo`,
 `strftime('%Z')`, `strptime`'s `%Z`, `%c`/`%x`/`%X`/`%r` and `%O` directives, `%z` offsets with
 fractions of a second, non-ASCII text in `strptime` and `as_timedelta`). Printing a generator (`{{ xs | map('int') }}`) is also an error
 here, where HA prints `<generator object ...>`. Using them is a render error in HALean,
-so it is never a silent wrong answer. Case-changing filters on non-ASCII text are
-also errors for now, and so are case-insensitive `sort`/`min`/`max`/`unique` over
-non-ASCII strings (`str.lower()`) and sorting keys that are not totally ordered
-(NaN: the result would depend on timsort's exact comparisons).
+so it is never a silent wrong answer. Sorting keys that are not totally ordered are
+also errors (NaN: the result would depend on timsort's exact comparisons).
+Case changes (`lower`, `upper`, `title`, `capitalize`, as filters and as `str` methods, and the
+`str.lower()` behind case-insensitive `sort`/`min`/`max`/`unique`) work on any text with
+CPython's full Unicode case mapping: `'straße' | upper` is `STRASSE`, and a capital sigma at the
+end of a word lower-cases to `ς` (Unicode 16 tables from CPython 3.14,
+`SRC/TOOLS/gen_case_tables.py`; checked against CPython on every code point, tested, not proved).
 Also refused: `\N{...}` string escapes (they need the Unicode name database),
 `\ud800`-style lone surrogates (not a Lean `Char`), `loop.changed()` (state
 kept between calls), a rendered result that reads as a Python set (HA returns a
 `set`, printed in hash order), the `str` predicates (`isdigit`, `isalpha`, ...)
-and case changes on non-ASCII text, and the other `str` methods (`zfill`,
+on non-ASCII text, and the other `str` methods (`zfill`,
 `partition`, `splitlines`, ...).
 
 One known divergence where HA raises and HALean does not: Jinja's compiler
