@@ -72,6 +72,18 @@ bin/halean-script          the same engine with scripts (--scripts)
 bridge/bridge.py           connects the engine to a running Home Assistant
 examples/                  a sample automations.yaml and a recorded engine input
 
+On a Mac: these are Terminal programs, not apps. Double-clicking one in Finder
+does not work: macOS says it cannot be opened or is "not an app", even though
+it is signed with an Apple Developer ID and notarized by Apple. Copy the folder
+to your home folder first (ditto /Volumes/HALean/HALean ~/HALean), then open
+Terminal and run it there by its path, for example:
+
+  cd ~/HALean
+  bin/halean-automation --version
+
+Then start the bridge from ~/HALean as described below. The disk image has a
+READ ME FIRST.txt with these steps.
+
 You need a running Home Assistant, a long-lived access token of an admin user,
 and Python 3.13 or later; uv installs the rest. The bridge finds the engine in
 bin/ next to it. Without uv: python3 -m venv venv, then venv/bin/pip install
