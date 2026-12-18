@@ -128,7 +128,7 @@ pyyaml "websockets>=13" tzdata, and use venv\Scripts\python instead of uv run.
    does not run ("... stays in HA: <reason>"): keep those on in Home Assistant.
    Leave it running for a while and check the log for errors at run time. An
    automation that logs errors there (for example one whose template uses
-   upper or lower on accented text) does not work in HALean; to keep it in
+   isdigit or isalpha on accented text) does not work in HALean; to keep it in
    Home Assistant, give it initial_state: true (the bridge leaves those in HA).
 
 2. For each automation the engine runs, turn Home Assistant's own copy off
